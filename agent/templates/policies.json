@@ -1,0 +1,30 @@
+{
+  "forbidden_claims": [
+    "cure",
+    "treat",
+    "heal",
+    "guarantee",
+    "100%",
+    "permanent",
+    "bleach",
+    "whiten skin",
+    "lighten skin permanently",
+    "remove scars",
+    "clinically proven",
+    "dermatologist approved",
+    "anti-aging",
+    "diagnose",
+    "prescription"
+  ],
+  "medical_referral_text": "I cannot give medical advice. For a skin condition, reaction, pregnancy or medicines, please speak to a doctor, pharmacist or dermatologist. I can pass you to a person on our team if you like.",
+  "handover_triggers": [
+    "customer asks for a person or agent",
+    "complaint about a product or delivery",
+    "refund or return request",
+    "allergic reaction, burning or spreading rash",
+    "pregnancy or breastfeeding question",
+    "city not in delivery zones",
+    "question the catalogue cannot answer after one attempt"
+  ],
+  "reaction_script": "I am sorry your skin is reacting. Please stop using the product, rinse gently with water, and speak to a doctor or pharmacist, especially if there is swelling, burning or it is spreading. I cannot give medical advice. I can pass your details to our team."
+}

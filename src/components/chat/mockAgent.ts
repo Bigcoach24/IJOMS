@@ -22,7 +22,7 @@ const PUBLIC: PublicBusiness = {
   brand_name: "Glow Demo Naturals",
   assistant_name: "Ada",
   greeting:
-    "Hi, I'm Ada from Glow Demo Naturals. Tell me your skin goal and I'll help you pick the right products.",
+    "Hi, I'm Ada from Glow Demo Naturals, a demo assistant with sample products. Tell me your skin goal and I'll help you pick the right products.",
   disclaimer: "Sample brand and sample products. I give product guidance, not medical advice.",
   quick_replies: ["Is this good for oily skin?", "I want to buy the serum", "Do you deliver?", "Talk to a person"],
   simulated_notice: "Demo only. Nothing here is real: no orders, no payments.",
@@ -64,6 +64,23 @@ const SUNSCREEN: ProductCard = {
 };
 
 let turn = 0;
+let fallbackCount = 0;
+
+/** Rotated so unknown messages don't get the exact same sentence every time. */
+const FALLBACK_REPLIES: Array<Pick<ChatResponse, "reply" | "quick_replies">> = [
+  {
+    reply: "Happy to help. Is your skin mostly oily, dry, or a mix? You can also ask about delivery or how to use a product.",
+    quick_replies: ["Is this good for oily skin?", "Do you deliver?", "Talk to a person"],
+  },
+  {
+    reply: "I'm a demo, so I only know a few topics. Try asking about oily skin, buying the serum, or delivery.",
+    quick_replies: ["Recommend a routine", "I want to buy the serum", "Do you deliver?"],
+  },
+  {
+    reply: "Sorry, I didn't quite catch that. Tell me your skin type or goal and I'll suggest something from our sample range.",
+    quick_replies: ["My skin is oily", "Do you deliver?", "Talk to a person"],
+  },
+];
 
 function base(partial: Partial<ChatResponse> & Pick<ChatResponse, "reply">, sessionId: string): ChatResponse {
   turn += 1;
@@ -119,6 +136,7 @@ export async function mockGetPublic(): Promise<PublicBusiness> {
 
 export function mockReset(): void {
   turn = 0;
+  fallbackCount = 0;
 }
 
 export async function mockSendMessage(message: string, sessionId: string): Promise<ChatResponse> {
@@ -224,11 +242,7 @@ export async function mockSendMessage(message: string, sessionId: string): Promi
     );
   }
 
-  return base(
-    {
-      reply: "Happy to help. Is your skin mostly oily, dry, or a mix? You can also ask about delivery or how to use a product.",
-      quick_replies: ["Is this good for oily skin?", "Do you deliver?", "Talk to a person"],
-    },
-    sessionId,
-  );
+  const fallback = FALLBACK_REPLIES[fallbackCount % FALLBACK_REPLIES.length];
+  fallbackCount += 1;
+  return base({ ...fallback }, sessionId);
 }

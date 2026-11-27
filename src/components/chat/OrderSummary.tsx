@@ -51,7 +51,7 @@ export default function OrderSummary({ order }: { order: OrderView }) {
           {STATUS_LABEL[order.status]}
         </span>
         {order.simulated_order_id && (
-          <span className="rounded-full bg-white px-2.5 py-0.5 font-mono text-xs text-green-800 ring-1 ring-green-300">
+          <span className="shrink-0 whitespace-nowrap rounded-full bg-white px-2.5 py-0.5 font-mono text-xs text-green-800 ring-1 ring-green-300">
             {order.simulated_order_id}
           </span>
         )}

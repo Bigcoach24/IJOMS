@@ -152,35 +152,103 @@ curl.exe https://api.example.com/health
 
 ## Part 2: Website on Cloudflare
 
-> **OPEN ITEM (to be confirmed by the lead before anyone deploys the site).** `next.config.ts` uses
-> `cacheComponents: true` (Next.js 16.4). Whether this site can be published to Cloudflare as a plain
-> static export, or needs the OpenNext Cloudflare adapter (`@opennextjs/cloudflare`, which runs the
-> Next.js server on Cloudflare Workers), has **not been verified**. The two options are:
->
-> 1. **Static export** (`output: "export"` in `next.config.ts`, publish the `out/` folder to
->    Cloudflare Pages). Simplest and cheapest, only works if every page can be pre-rendered with the
->    current config.
-> 2. **OpenNext Cloudflare adapter** (deploys to Cloudflare Workers). Supports more Next.js features,
->    adds a dependency and a build step.
->
-> The build commands, output folder and Cloudflare settings will be written here once one option is
-> tested. Do not guess them.
+**Route: static export on Cloudflare Pages.** The website has no server code (the audit form posts
+to Web3Forms and the chat calls the Fly API, both from the browser), so `next build` writes plain
+HTML/CSS/JS to `out/` and Cloudflare Pages serves those files. No adapter, no Worker, no extra
+dependency. `next.config.ts` sets `output: "export"` and `images: { unoptimized: true }`.
 
-What is already certain, whichever option is chosen:
+Why `cacheComponents` and `partialPrefetching` are off: Next.js 16.4 refuses them together with
+`output: "export"` (build error "PPR cannot be enabled in export mode"). Nothing is lost for this
+site: it is one page, it never used `use cache`, and with or without the flags `next build` reports
+`/` as fully static. Partial Prefetching only matters for `<Link>` navigation between routes; the
+site has one route and in-page `#anchor` links. If the site ever needs server features (server
+actions, `cookies()`, ISR, image optimisation, rewrites or headers from `next.config.ts`), static
+export stops working and the fallback is the OpenNext adapter on Cloudflare Workers
+(`@opennextjs/cloudflare` 1.20.19 supports `next >=16.4.5`, and also needs `wrangler ^4.148`).
 
-- **`NEXT_PUBLIC_AGENT_API_URL`** must be set in the Cloudflare build environment (Production) to
-  `https://api.example.com` (no trailing slash). It is baked into the JavaScript **at build time**:
-  changing it means rebuilding the site, not just restarting anything.
-- Do NOT set `NEXT_PUBLIC_AGENT_MOCK` in production. It turns on canned answers.
+Images: `next/image` serves the files in `public/` unchanged (no resizing service). Resize and
+compress a photo before adding it (`public/img/avalon-products.jpg` is 860 KB and could be smaller).
+
+### 2.1 Create the Pages project (Cloudflare dashboard, once)
+
+Signed in to the IJOMS Cloudflare account as yourself:
+
+1. **Workers & Pages > Create > Pages > Connect to Git**. Authorise the Git provider if asked and pick
+   the IJOMS website repository.
+2. **Set up builds and deployments**:
+
+   | Setting | Value |
+   |---|---|
+   | Project name | e.g. `ijoms-site` (gives `ijoms-site.pages.dev`) |
+   | Production branch | `main` |
+   | Framework preset | `None` (if you pick "Next.js (Static HTML Export)", overwrite its build command and output with the two values below) |
+   | Build command | `npm run build` |
+   | Build output directory | `out` |
+   | Root directory | `/` (leave empty: the site is at the repo root, NOT `agent/`) |
+
+3. **Environment variables (advanced)**, add for **Production**:
+
+   | Name | Value | Notes |
+   |---|---|---|
+   | `NODE_VERSION` | `24` | Tested with Node 24.16. Next 16 needs Node 20.9 or newer. |
+   | `NEXT_PUBLIC_AGENT_API_URL` | `https://api.example.com` | No trailing slash. |
+   | `NEXT_PUBLIC_WEB3FORMS_ACCESS_KEY` | the Web3Forms access key | Public by design (Web3Forms keys are meant for the browser). **If missing, the audit form shows "success" without sending anything.** |
+
+   Do NOT set `NEXT_PUBLIC_AGENT_MOCK` for Production.
+
+   For **Preview** (other branches) set `NEXT_PUBLIC_AGENT_MOCK` = `1` and `NODE_VERSION` = `24`, so
+   preview URLs show the canned chat instead of a chat that CORS blocks.
+
+4. **Save and Deploy**. Pages runs `npm clean-install` from `package-lock.json`, then the build. The
+   build log must show `Route (app)` with `○ /` (static) and the deployment must report success. Open
+   `https://ijoms-site.pages.dev`.
+
+Every push to `main` now redeploys production; other branches get preview URLs.
+
+`NEXT_PUBLIC_*` values are baked into the JavaScript **at build time**: after changing one in
+**Settings > Variables and Secrets**, go to **Deployments** and **Retry deployment** on the latest one
+(or push a commit). Nothing changes until the site is rebuilt.
+
+### 2.2 Attach the client's domain
+
+The domain is already a zone in the same Cloudflare account (see "What you need").
+
+1. Pages project > **Custom domains > Set up a custom domain** > `example.com` > Continue >
+   **Activate domain**. Cloudflare creates the DNS record itself (proxied, orange cloud) and issues
+   the certificate; it shows "Active" after a few minutes.
+2. Repeat for `www.example.com` if the site should also answer there.
+3. Optional, so there is one canonical address: **example.com zone > Rules > Redirect Rules >
+   Create rule**, "Redirect from WWW to root" template (301, preserve path and query).
+4. Check `ALLOWED_ORIGINS` in `agent/fly.toml` lists exactly the origin(s) visitors use
+   (`https://example.com`, plus `https://www.example.com` unless it redirects). The website records
+   stay orange cloud; only `api.example.com` is grey (Part 1.6).
+
+Do not add the domain as a plain CNAME to `ijoms-site.pages.dev` by hand: without the Custom domains
+step Pages does not serve it.
+
+### 2.3 Build and test locally (optional)
+
+```powershell
+npm ci
+$env:NEXT_PUBLIC_AGENT_MOCK = "1"     # or NEXT_PUBLIC_AGENT_API_URL = "https://api.example.com"
+npm run build                         # writes out/
+python -m http.server 4310 --directory out
+```
+
+Open `http://localhost:4310`. With no env set the demo section shows the old scripted demo; with
+mock set it shows the live chat with canned answers. Unset the variables afterwards
+(`Remove-Item Env:NEXT_PUBLIC_AGENT_MOCK`).
+
+### Facts that do not change
+
 - If `NEXT_PUBLIC_AGENT_API_URL` is empty and mock is off, the site shows the old scripted demo
   (`SkincareDemo`) instead of the live chat. The site never breaks; it just is not live.
-- The custom domain (`example.com`, `www.example.com`) is attached to the Cloudflare project in the
-  Cloudflare dashboard. These website records can stay proxied (orange cloud); only the API hostname
-  must be grey.
 - Product images are served by the website from `public/products/`, not by the API.
 - Preview builds (Vercel previews, or Cloudflare preview URLs) have a different origin that is not in
   `ALLOWED_ORIGINS`, so their live chat is refused by CORS. Use mock mode for previews, or add one
   fixed preview origin to `ALLOWED_ORIGINS` deliberately.
+- Nothing about the website is secret. Never put the Gemini key or any server secret in a
+  `NEXT_PUBLIC_*` variable: everything in them is readable in the browser.
 
 ## Part 3: Check the whole thing
 
@@ -317,5 +385,7 @@ service-role key is added with `fly secrets set` (server only, never in the webs
 | `TRUSTED_PROXY` | `fly.toml` | no | `fly` |
 | `MODEL_NAME` | `fly.toml` | no | `gemini-3.5-flash` |
 | limits (`DAILY_AI_CALL_CAP`, rate limits, timeouts) | `fly.toml` | no | see `agent/README.md` |
-| `NEXT_PUBLIC_AGENT_API_URL` | Cloudflare build env | no (public) | `https://api.example.com` |
-| `NEXT_PUBLIC_AGENT_MOCK` | not set in production | no | |
+| `NEXT_PUBLIC_AGENT_API_URL` | Cloudflare Pages env (Production) | no (public) | `https://api.example.com` |
+| `NEXT_PUBLIC_WEB3FORMS_ACCESS_KEY` | Cloudflare Pages env (Production) | no (public) | Web3Forms access key |
+| `NODE_VERSION` | Cloudflare Pages env (Production and Preview) | no | `24` |
+| `NEXT_PUBLIC_AGENT_MOCK` | Cloudflare Pages env (Preview only) | no | `1`; never in Production |

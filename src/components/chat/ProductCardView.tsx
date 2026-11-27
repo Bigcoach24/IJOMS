@@ -50,7 +50,7 @@ export default function ProductCardView({ card }: { card: ProductCard }) {
         )}
         {card.usage && (
           <details className="group mt-auto pt-1 text-xs">
-            <summary className="flex cursor-pointer list-none items-center justify-between rounded-lg font-semibold text-orange-800 hover:text-orange-950">
+            <summary className="flex min-h-10 cursor-pointer list-none items-center justify-between rounded-lg font-semibold text-orange-800 hover:text-orange-950 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-orange-700">
               How to use
               <span aria-hidden="true" className="transition group-open:rotate-45">
                 +

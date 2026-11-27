@@ -65,10 +65,15 @@ export default function LiveChat({ mock }: { mock: boolean }) {
     return () => clearInterval(t);
   }, [cooldown > 0]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Keep the newest message in view (scroll the list, not the page).
+  // Keep the newest message in view by scrolling the list only, never the page (no scrollIntoView).
+  // If the newest entry is taller than the list (product cards, order summary), show its start
+  // instead of its end so the assistant's sentence isn't scrolled away.
   useEffect(() => {
     const el = listRef.current;
-    if (el) el.scrollTop = el.scrollHeight;
+    if (!el) return;
+    const last = el.lastElementChild as HTMLElement | null;
+    const top = last ? last.offsetTop - 12 : el.scrollHeight;
+    el.scrollTop = last && last.offsetHeight > el.clientHeight ? top : el.scrollHeight;
   }, [messages, loading, error]);
 
   const capReached = error?.code === "daily_cap_reached";
@@ -124,7 +129,8 @@ export default function LiveChat({ mock }: { mock: boolean }) {
     } catch {
       /* a fresh local session id is used regardless */
     }
-    inputRef.current?.focus();
+    // preventScroll: focusing must not scroll the page and push the chat header under the site menu.
+    inputRef.current?.focus({ preventScroll: true });
   }
 
   function handleSubmit(e: FormEvent) {
@@ -149,13 +155,15 @@ export default function LiveChat({ mock }: { mock: boolean }) {
   const canRetry = !!lastSent && !!error && ["agent_unavailable", "network", "timeout"].includes(error.code);
 
   return (
-    <div className="flex flex-col overflow-hidden rounded-3xl border border-stone-200 bg-white shadow-xl shadow-stone-900/5">
+    // Fixed height that always fits below the site's sticky menu (~4.5rem), so the whole chat,
+    // header included, stays visible together; only the message list scrolls inside it.
+    <div className="flex h-[min(44rem,calc(100svh-6rem))] min-h-[26rem] flex-col overflow-hidden rounded-3xl border border-stone-200 bg-white shadow-xl shadow-stone-900/5">
       {/* Header */}
-      <div className="flex items-center justify-between gap-3 bg-orange-950 px-4 py-3.5 text-white sm:px-5">
+      <div className="flex shrink-0 items-center justify-between gap-3 bg-orange-950 px-4 py-3 text-white sm:px-5">
         <div className="flex min-w-0 items-center gap-3">
           <div
             aria-hidden="true"
-            className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-orange-700 text-sm font-bold"
+            className="hidden h-10 w-10 shrink-0 items-center justify-center rounded-full bg-orange-700 text-sm font-bold sm:flex"
           >
             {pub.assistant_name.slice(0, 1).toUpperCase()}
           </div>
@@ -164,17 +172,17 @@ export default function LiveChat({ mock }: { mock: boolean }) {
               {pub.assistant_name} · {pub.brand_name}
             </p>
             <p className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-orange-200">
-              <span className="rounded-full bg-amber-400 px-2 py-0.5 text-[10px] font-extrabold uppercase tracking-wide text-amber-950">
+              <span className="whitespace-nowrap rounded-full bg-amber-400 px-2 py-0.5 text-[11px] font-extrabold uppercase tracking-wide text-amber-950">
                 Demo, nothing here is real
               </span>
-              {mock && <span className="rounded-full bg-orange-800 px-2 py-0.5 text-[10px] font-bold">mock</span>}
+              {mock && <span className="rounded-full bg-orange-800 px-2 py-0.5 text-[11px] font-bold text-white">mock</span>}
             </p>
           </div>
         </div>
         <button
           type="button"
           onClick={handleReset}
-          className="shrink-0 rounded-full border border-orange-600 bg-orange-900 px-3.5 py-1.5 text-xs font-semibold text-orange-50 transition hover:bg-orange-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
+          className="min-h-10 shrink-0 rounded-full border border-orange-600 bg-orange-900 px-4 py-2 text-sm font-semibold text-orange-50 transition hover:bg-orange-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
         >
           Reset
         </button>
@@ -187,11 +195,16 @@ export default function LiveChat({ mock }: { mock: boolean }) {
         aria-live="polite"
         aria-relevant="additions"
         aria-label="Conversation with the sales assistant"
-        className="flex h-[min(34rem,70vh)] flex-col gap-3 overflow-y-auto bg-[#FBEEDD] p-3.5 sm:p-5"
+        className="relative flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto overscroll-contain bg-[#FBEEDD] p-3.5 sm:p-5"
       >
         <AssistantBubble>
           {pub.greeting}
-          <span className="mt-2 block text-[11px] text-stone-500">{pub.disclaimer}</span>
+          <span className="mt-2 block text-xs text-stone-600">{pub.disclaimer}</span>
+          {mock && (
+            <span className="mt-1.5 block text-xs font-semibold text-orange-800">
+              Demo mode: these replies are scripted samples, not the real assistant.
+            </span>
+          )}
         </AssistantBubble>
 
         {messages.map((m) =>
@@ -272,7 +285,7 @@ export default function LiveChat({ mock }: { mock: boolean }) {
                 type="button"
                 onClick={() => lastSent && void send(lastSent, true)}
                 disabled={loading}
-                className="mt-2.5 rounded-full bg-rose-700 px-3.5 py-1.5 text-xs font-semibold text-white transition hover:bg-rose-800 disabled:opacity-50"
+                className="mt-2.5 min-h-10 rounded-full bg-rose-700 px-4 py-2 text-sm font-semibold text-white transition hover:bg-rose-800 disabled:opacity-50"
               >
                 Try again
               </button>
@@ -281,7 +294,7 @@ export default function LiveChat({ mock }: { mock: boolean }) {
               <button
                 type="button"
                 onClick={handleReset}
-                className="mt-2.5 rounded-full border border-amber-400 bg-white px-3.5 py-1.5 text-xs font-semibold text-amber-900 transition hover:bg-amber-100"
+                className="mt-2.5 min-h-10 rounded-full border border-amber-400 bg-white px-4 py-2 text-sm font-semibold text-amber-900 transition hover:bg-amber-100"
               >
                 Start a new chat
               </button>
@@ -292,16 +305,17 @@ export default function LiveChat({ mock }: { mock: boolean }) {
 
       {/* Quick replies */}
       {quickReplies.length > 0 && !loading && !capReached && (
-        <div className="border-t border-stone-200 bg-stone-50 px-3.5 py-2.5 sm:px-5">
+        <div className="shrink-0 border-t border-stone-200 bg-stone-50 px-3.5 py-2.5 sm:px-5">
           <p className="sr-only">Suggested replies</p>
-          <div className="flex flex-wrap gap-2">
+          {/* One swipeable row on phones so suggestions don't eat the message area; wraps from sm up. */}
+          <div className="-mx-3.5 flex gap-2 overflow-x-auto px-3.5 pb-0.5 sm:mx-0 sm:flex-wrap sm:overflow-visible sm:px-0 sm:pb-0">
             {quickReplies.map((q) => (
               <button
                 key={q}
                 type="button"
                 disabled={blocked}
                 onClick={() => void send(q)}
-                className="rounded-full border border-orange-300 bg-white px-3 py-1.5 text-left text-xs font-medium text-orange-900 transition hover:border-orange-600 hover:bg-orange-50 disabled:cursor-not-allowed disabled:opacity-50"
+                className="min-h-10 shrink-0 whitespace-nowrap rounded-full border sm:whitespace-normal border-orange-300 bg-white px-3.5 py-2 text-left text-sm font-medium leading-snug text-orange-900 transition hover:border-orange-600 hover:bg-orange-50 disabled:cursor-not-allowed disabled:opacity-50"
               >
                 {q}
               </button>
@@ -311,7 +325,7 @@ export default function LiveChat({ mock }: { mock: boolean }) {
       )}
 
       {/* Input */}
-      <form onSubmit={handleSubmit} className="border-t border-stone-200 bg-white p-3 sm:px-4">
+      <form onSubmit={handleSubmit} className="shrink-0 border-t border-stone-200 bg-white p-3 sm:px-4">
         <div className="flex items-end gap-2">
           <div className="min-w-0 flex-1">
             <label htmlFor="livechat-input" className="sr-only">
@@ -327,7 +341,7 @@ export default function LiveChat({ mock }: { mock: boolean }) {
               onChange={(e) => setInput(e.target.value)}
               onKeyDown={handleKeyDown}
               placeholder={capReached ? "Chat paused for today" : "Type your question..."}
-              className="block max-h-28 min-h-[2.75rem] w-full resize-none rounded-2xl border border-stone-300 bg-stone-50 px-4 py-2.5 text-sm text-stone-900 placeholder:text-stone-400 focus:border-orange-600 focus:bg-white focus:outline-none disabled:cursor-not-allowed disabled:opacity-60"
+              className="block max-h-28 min-h-[2.75rem] w-full resize-none rounded-2xl border border-stone-300 bg-stone-50 px-4 py-2.5 text-base text-stone-900 placeholder:text-stone-500 focus:border-orange-600 focus:bg-white focus:outline-none focus-visible:ring-2 focus-visible:ring-orange-600/30 sm:text-sm disabled:cursor-not-allowed disabled:opacity-60"
             />
           </div>
           <button
@@ -338,7 +352,7 @@ export default function LiveChat({ mock }: { mock: boolean }) {
             {rateLimited ? `${cooldown}s` : "Send"}
           </button>
         </div>
-        <div className="mt-1.5 flex items-center justify-between gap-3 px-1 text-[11px] text-stone-500">
+        <div className="mt-1.5 flex items-center justify-between gap-3 px-1 text-[11px] text-stone-600">
           <span>{pub.simulated_notice}</span>
           <span className={remaining < 60 ? "font-semibold text-rose-700" : ""} aria-label={`${remaining} characters left`}>
             {input.length}/{MAX_MESSAGE_CHARS}

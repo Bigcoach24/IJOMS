@@ -249,16 +249,58 @@ _FREE_DELIVERY = re.compile(
     r"\b(deliver|ship)\w*\b[^.?!]{0,20}\bfor free\b|\bno delivery (fee|charge)\b",
     re.IGNORECASE,
 )
-_NEGATED = re.compile(r"\b(no|not|n'?t|never|without|any)\b[^,.?!]{0,25}$", re.IGNORECASE)
+# An offer is "negated" when the same clause, shortly before it, holds a negation: "we don't offer
+# discounts", "there's no promo code or free delivery", "neither a discount nor free delivery".
+# Like the ingredient check, a negation covers a LIST joined by commas / "or" / "nor", but never across
+# "and", a clause break (. ? ! ; : but however ...), or words that hand an offer over ("here's", "get",
+# "use", "you can have" ...). Idioms that only look negative ("don't miss", "no worries", "not to
+# worry", "never mind", "no catch") do not count, so "don't miss our flash sale" is still caught.
+_OFFER_NEG = re.compile(r"(?:\b(?:no|not|never|without|neither|nor|cannot)\b|n['’]t\b)", re.IGNORECASE)
+_OFFER_CLAUSE_BREAK = re.compile(
+    r"[.?!;:]|\b(but|however|though|although|yet|except|instead|still)\b", re.IGNORECASE
+)
+_OFFER_IDIOM = re.compile(
+    r"^\s*(miss|forget|worry|worries|problem|problems|mind|believe|wait|hesitate|only|just|to|catch|"
+    r"doubt|kidding|hassle|stress)\b",
+    re.IGNORECASE,
+)
+# Words between the negation and the offer that start a new offer ("no fee, here's 10% off").
+_OFFER_HANDOVER = {
+    "get", "gets", "getting", "here", "here's", "enjoy", "save", "grab", "use", "apply", "applies",
+    "claim", "take", "so", "which", "when", "if", "until", "plus", "that", "because",
+}
+
+
+def _offer_negated(text: str, start: int) -> bool:
+    """The offer starting at ``start`` is stated as absent (see the comment above _OFFER_NEG)."""
+    window = text[max(0, start - 50):start]
+    breaks = list(_OFFER_CLAUSE_BREAK.finditer(window))
+    if breaks:
+        window = window[breaks[-1].end():]
+    negs = list(_OFFER_NEG.finditer(window))
+    if not negs:
+        return False
+    gap = window[negs[-1].end():]
+    if _OFFER_IDIOM.match(gap):
+        return False
+    words = [w.lower() for w in _LIST_GAP_WORD.findall(gap)]
+    if any(w in _OFFER_HANDOVER for w in words):
+        return False
+    c = re.search(r",|\b(or|nor|and)\b", gap, re.IGNORECASE)
+    if not c:
+        return len(gap) <= 30
+    if c.start() > 30:
+        return False
+    # A list after the negation: only nouns joined by commas / "or" / "nor", never "and" or a verb.
+    items = [w.lower() for w in _LIST_GAP_WORD.findall(gap[c.start():])]
+    if "and" in items or any(w in _LIST_STOP for w in items):
+        return False
+    return len([w for w in items if w not in _LIST_CONNECTORS]) <= 4
 
 
 def _unnegated(rx: re.Pattern[str], text: str) -> bool:
     """True when rx matches somewhere that is not negated ("we don't have any discount" is fine)."""
-    for m in rx.finditer(text):
-        before = re.split(r"[.?!]|\bbut\b|\bhowever\b", text[max(0, m.start() - 30):m.start()])[-1]
-        if not _NEGATED.search(before):
-            return True
-    return False
+    return any(not _offer_negated(text, m.start()) for m in rx.finditer(text))
 
 
 # Ingredient and active names the reply may only use when a product shown this turn lists them.

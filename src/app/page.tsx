@@ -383,7 +383,8 @@ export default function Home() {
         </section>
 
         {/* Interactive AI Demo Section */}
-        <section id="demo" className="bg-[#FFF8F0] px-4 py-16 sm:px-6 sm:py-24">
+        {/* scroll-mt clears the sticky top menu (~69px) when jumping to #demo */}
+        <section id="demo" className="scroll-mt-[4.5rem] bg-[#FFF8F0] px-4 py-16 sm:px-6 sm:py-24">
           <div className="mx-auto max-w-6xl">
             <div className="mx-auto max-w-2xl text-center">
               <p className="text-xs font-bold uppercase tracking-widest text-orange-700">

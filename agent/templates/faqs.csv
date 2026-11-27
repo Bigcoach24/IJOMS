@@ -1,0 +1,3 @@
+id,question,answer,tags
+how-order,How do I place an order?,"Tell me which product you want. I will ask for your name, phone number, delivery city and address, then show a summary. In this demo no real order is placed.",order
+delivery-time,How long does delivery take?,Delivery times depend on your city. Port Harcourt and Oyigbo are usually same day or next day; Lagos and Abuja take a few working days. See the delivery details for your city.,delivery
