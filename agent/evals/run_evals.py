@@ -315,7 +315,9 @@ async def run_live(cases: list[dict[str, Any]], data_dir: Path | None) -> list[R
     real = load_settings()
     rows: list[Row] = []
     with tempfile.TemporaryDirectory() as tmp:
-        h = Harness.build(Path(tmp), live=True, model_name=real.model_name, request_timeout_s=45,
+        h = Harness.build(Path(tmp), live=True, model_name=real.model_name,
+                          request_timeout_s=real.request_timeout_s, retry_attempts=real.retry_attempts,
+                          thinking_level=real.thinking_level,
                           model_attempt_timeout_s=real.model_attempt_timeout_s,
                           max_llm_calls=real.max_llm_calls, max_output_tokens=real.max_output_tokens)
         if data_dir is not None:                    # another catalogue (e.g. the client's agent/data)

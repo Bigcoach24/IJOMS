@@ -302,20 +302,78 @@ _INGREDIENTS: tuple[tuple[str, tuple[str, ...]], ...] = (
 )
 _INGREDIENT_RX = [(re.compile(r"(?<!\w)(" + pat + r")(?!\w)", re.IGNORECASE), ok) for pat, ok in _INGREDIENTS]
 # "free from parabens", "no alcohol", "without fragrance" state an absence, not an ingredient.
-_ABSENCE = re.compile(r"\b(no|not|n'?t|without|free (from|of)|zero|[a-z]+-free)\b[^.?!]{0,20}$", re.IGNORECASE)
+# The LAST negation in the window counts (greedy ".*"), so "no X, no Y and no Z" reads Z against
+# its own "no". "n't" needs no word boundary before it ("doesn't", "isn't"); a bare "nt" never counts.
+_ABSENCE = re.compile(
+    r".*(\b(?:no|not|without|free (?:from|of)|zero|[a-z]+-free)\b|n['’]t\b)[^.?!;]{0,20}$",
+    re.IGNORECASE | re.DOTALL,
+)
+
+
+# A negation can cover a LIST: "doesn't include hyaluronic acid or retinol", "no retinol, fragrance or
+# alcohol". An ingredient continues the list of the one before it only when the gap between them is
+# connectors and at most 3 plain nouns (no verb or pronoun such as "has", "it", "contains"), and the
+# item itself ends the list: punctuation, the end, or another connector follows. So "no parabens and
+# has retinol" and "no fragrance, and retinol helps" are still caught.
+_LIST_GAP_WORD = re.compile(r"[a-z][a-z'-]*", re.IGNORECASE)
+_LIST_CONNECTORS = {"or", "and", "nor", "any", "added"}
+_LIST_STOP = {
+    "it", "its", "it's", "this", "that", "these", "those", "there", "we", "our", "you", "your", "they",
+    "has", "have", "had", "contains", "contain", "contained", "does", "do", "did", "is", "are", "was",
+    "were", "be", "with", "includes", "include", "included", "uses", "use", "used", "also", "but",
+    "however", "plus", "helps", "help", "gives", "give", "makes", "make", "keeps", "keep", "which",
+    "who", "can", "will", "may", "might", "should", "so", "then", "yes", "though", "although", "while",
+}
+_LIST_TAIL = re.compile(r"^\s*([.?!;,:)]|$|(or|and|nor)\b)", re.IGNORECASE)
+
+
+def _continues_list(gap: str, tail: str) -> bool:
+    if re.search(r"[.?!;:()]", gap):
+        return False
+    words = _LIST_GAP_WORD.findall(gap)
+    if any(w.lower() in _LIST_STOP for w in words):
+        return False
+    if len([w for w in words if w.lower() not in _LIST_CONNECTORS]) > 3:
+        return False
+    if not words and "," not in gap:
+        return False
+    return bool(_LIST_TAIL.match(tail))
+
+
+def _negated_here(text: str, start: int, end: int) -> bool:
+    """The 30 characters before the name hold a negation. If a list connector sits between the
+    negation and the name ("no fragrance and retinol ..."), the name must read as a list item too."""
+    before = text[max(0, start - 30):start]
+    m = _ABSENCE.search(before)
+    if not m:
+        return False
+    gap = before[m.end(1):]
+    c = re.search(r",|\b(and|or|nor)\b", gap, re.IGNORECASE)
+    if not c:
+        return True
+    after = gap[c.start():]
+    if any(w.lower() in _LIST_STOP for w in _LIST_GAP_WORD.findall(after)):
+        return False
+    return bool(_LIST_TAIL.match(text[end:end + 12]))
 
 
 def unknown_ingredients(text: str, products: Iterable[Product]) -> list[str]:
     """Ingredient names in ``text`` that none of ``products`` lists in ingredients/key_actives."""
     known = " ".join(" ".join((p.ingredients or []) + p.key_actives) for p in products).lower()
-    out: list[str] = []
+    found: list[tuple[int, int, str, bool]] = []
     for rx, ok in _INGREDIENT_RX:
         for m in rx.finditer(text):
-            if any(k in known for k in ok):
-                continue
-            if _ABSENCE.search(text[max(0, m.start() - 30):m.start()]):
-                continue
-            out.append(m.group(0).lower())
+            found.append((m.start(), m.end(), m.group(0).lower(), any(k in known for k in ok)))
+    found.sort()
+    out: list[str] = []
+    prev_end, prev_absent = -1, False
+    for start, end, name, is_known in found:
+        absent = _negated_here(text, start, end) or (
+            prev_absent and _continues_list(text[prev_end:start], text[end:end + 12])
+        )
+        if not is_known and not absent:
+            out.append(name)
+        prev_end, prev_absent = end, absent
     return out
 
 

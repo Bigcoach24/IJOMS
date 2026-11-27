@@ -252,7 +252,7 @@ Every error has the same body. Show `error.message` to the customer; branch on `
 | 413 | `message_too_long` | `message` over 800 characters, or body over 16 KB | | Keep the 800-character counter in the input |
 | 429 | `rate_limited` | Over 20 chat messages/min from one IP, or 12/min in one session. Profile and reset: 60/min per IP. | `Retry-After: <seconds>` | Disable send and count down `Retry-After` |
 | 503 | `daily_cap_reached` | The service used its daily model-call allowance (`DAILY_AI_CALL_CAP`, UTC day) | `Retry-After: <seconds until UTC midnight>` | Show the message (it suggests talking to a person) |
-| 503 | `agent_unavailable` | Model error, model timeout (whole turn over 45 s), Gemini overloaded after retries, no API key, or any unexpected server error. Details are never sent. | | Show the message and let the customer try again; the chat memory is unchanged |
+| 503 | `agent_unavailable` | Model error, model timeout (whole turn over 65 s: two model attempts of 30 s and a 2 s pause), Gemini overloaded after retries, no API key, or any unexpected server error. Details are never sent. | | Show the message and let the customer try again; the chat memory is unchanged |
 
 Order of checks on `POST /v1/chat`: validation (400/413), rate limits (429), business (404), daily cap
 (503), then the model (503 on failure). A refused message does not change the chat memory.
@@ -314,7 +314,7 @@ const API = process.env.NEXT_PUBLIC_AGENT_API_URL!; // e.g. https://api.example.
 
 async function sendChat(sessionId: string, message: string) {
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 50_000); // a little over the server's 45 s
+  const timer = setTimeout(() => controller.abort(), 70_000); // 5 s over the server's 65 s budget
   try {
     const res = await fetch(`${API}/v1/chat`, {
       method: "POST",

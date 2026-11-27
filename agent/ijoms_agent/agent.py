@@ -56,8 +56,14 @@ def build_agent(
     tools: list[Callable[..., Any]],
     model: Union[str, BaseLlm],
     max_output_tokens: int,
+    thinking_level: str = "default",
 ) -> Agent:
     instruction_text = build_instruction(business, policies)
+    thinking = None
+    if thinking_level and thinking_level != "default":
+        # Gemini 3: a coarse level instead of a token budget. The model's own default thinks for
+        # 1,000+ tokens per call, which made a turn ~13 s; see README "THINKING_LEVEL".
+        thinking = types.ThinkingConfig(thinking_level=types.ThinkingLevel(thinking_level.upper()))
 
     def _instruction(_ctx: Any) -> str:
         # A function, not a string: ADK substitutes placeholders in a string instruction.
@@ -75,6 +81,7 @@ def build_agent(
         generate_content_config=types.GenerateContentConfig(
             temperature=0.2,
             max_output_tokens=max_output_tokens,
+            thinking_config=thinking,
         ),
         disallow_transfer_to_parent=True,
         disallow_transfer_to_peers=True,

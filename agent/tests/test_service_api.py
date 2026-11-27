@@ -467,14 +467,16 @@ def test_deploy_files_match_config_defaults() -> None:
     assert int(fly["REQUEST_TIMEOUT_S"]) == int(example["REQUEST_TIMEOUT_S"]) == defaults.request_timeout_s
     assert (int(fly["MODEL_ATTEMPT_TIMEOUT_S"]) == int(example["MODEL_ATTEMPT_TIMEOUT_S"])
             == defaults.model_attempt_timeout_s)
+    assert int(fly["MODEL_ATTEMPTS"]) == int(example["MODEL_ATTEMPTS"]) == defaults.retry_attempts == 2
     assert int(example["MAX_OUTPUT_TOKENS"]) == defaults.max_output_tokens
+    assert fly["THINKING_LEVEL"] == example["THINKING_LEVEL"] == defaults.thinking_level == "low"
 
 
 def test_frontend_contract_matches_backend() -> None:
     api = (AGENT.parent / "src" / "lib" / "agentApi.ts").read_text(encoding="utf-8")
     timeout = re.search(r"CHAT_TIMEOUT_MS\s*=\s*([\d_]+)", api)
     assert timeout is not None
-    assert int(timeout.group(1).replace("_", "")) > Settings().request_timeout_s * 1000   # 50 s > 45 s
+    assert int(timeout.group(1).replace("_", "")) == (Settings().request_timeout_s + 5) * 1000   # 70 s = 65 s + 5 s
     card = re.search(r"interface ProductCard \{(.*?)\}", api, re.DOTALL)
     assert card is not None and re.search(r"price_ngn:\s*number \| null;", card.group(1))
     view = (AGENT.parent / "src" / "components" / "chat" / "ProductCardView.tsx").read_text(encoding="utf-8")
@@ -499,16 +501,25 @@ def test_local_env_file_is_loaded_without_overriding_the_environment(
 def test_missing_env_file_is_fine(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     monkeypatch.setattr(config_mod, "ENV_FILE", tmp_path / "absent.env")
     monkeypatch.delenv("MODEL_ATTEMPT_TIMEOUT_S", raising=False)
-    assert load_settings().model_attempt_timeout_s == 12
+    assert load_settings().model_attempt_timeout_s == 30
 
 
 def test_timeout_and_token_settings_from_env(monkeypatch: pytest.MonkeyPatch) -> None:
     for name in ("MODEL_ATTEMPT_TIMEOUT_S", "REQUEST_TIMEOUT_S", "MAX_OUTPUT_TOKENS"):
         monkeypatch.delenv(name, raising=False)
     s = load_settings()
-    assert (s.model_attempt_timeout_s, s.request_timeout_s, s.max_output_tokens) == (12, 45, 4096)
+    assert (s.model_attempt_timeout_s, s.request_timeout_s, s.max_output_tokens) == (30, 65, 4096)
     monkeypatch.setenv("MODEL_ATTEMPT_TIMEOUT_S", "9")
     assert load_settings().model_attempt_timeout_s == 9
+
+
+@pytest.mark.parametrize("raw,expected", [
+    ("", "low"), ("low", "low"), (" MINIMAL ", "minimal"), ("medium", "medium"), ("high", "high"),
+    ("default", "default"), ("max", "low"), ("1024", "low"),
+])
+def test_thinking_level_setting(monkeypatch: pytest.MonkeyPatch, raw: str, expected: str) -> None:
+    monkeypatch.setenv("THINKING_LEVEL", raw)
+    assert load_settings().thinking_level == expected
 
 
 @pytest.mark.anyio

@@ -38,6 +38,17 @@ DEFAULT_MAX_MESSAGE_CHARS = 800  # the ONE default for the chat message limit (M
 TRUSTED_PROXIES = ("none", "fly", "cloudflare")
 
 
+THINKING_LEVELS = ("minimal", "low", "medium", "high", "default")
+DEFAULT_THINKING_LEVEL = "low"
+
+
+def _thinking_level(raw: str) -> str:
+    """Gemini 3 thinking level. "default" sends no thinking config (the model's own default, which
+    for Flash thinks a lot: slow and costly). Unknown or empty values fall back to the default."""
+    value = raw.strip().lower()
+    return value if value in THINKING_LEVELS else DEFAULT_THINKING_LEVEL
+
+
 def _trusted_proxy(raw: str) -> str:
     """Unknown or empty values fall back to "none": never trust a client-IP header by accident."""
     value = raw.strip().lower()
@@ -56,11 +67,14 @@ class Settings:
     max_message_chars: int = DEFAULT_MAX_MESSAGE_CHARS
     history_turns: int = 12
     max_output_tokens: int = 4096  # thinking tokens count against this cap
-    # Whole-request budget (service). Must fit retry_attempts model attempts plus the 2 s and 4 s
-    # pauses between them: 3 x 12 + 2 + 4 = 42 s < 45 s.
-    request_timeout_s: int = 45
-    model_attempt_timeout_s: int = 12  # per model attempt (engine); a timed-out attempt is retried
-    retry_attempts: int = 3
+    thinking_level: str = DEFAULT_THINKING_LEVEL  # minimal | low | medium | high | default
+    # Measured live (gemini-3.5-flash, THINKING_LEVEL=low, 63 model turns): median 8.7 s, p90 13.7 s,
+    # p95 15 s, rare outliers 40-60 s and one hang. Attempt 30 s (about 2 x p90); a slower attempt is
+    # cut and retried ONCE. Whole-request budget fits both attempts plus the 2 s pause:
+    # 2 x 30 + 2 = 62 s < 65 s. A chat customer will not wait much longer than a minute.
+    request_timeout_s: int = 65
+    model_attempt_timeout_s: int = 30  # per model attempt (engine); a timed-out attempt is retried
+    retry_attempts: int = 2  # MODEL_ATTEMPTS: total model attempts per turn (1 = no retry)
     trusted_proxy: str = "none"  # "none" | "fly" (Fly-Client-IP) | "cloudflare" (CF-Connecting-IP)
     rate_limit_ip_per_min: int = 20
     rate_limit_session_per_min: int = 12
@@ -106,9 +120,11 @@ def load_settings() -> Settings:
         max_message_chars=_int("MAX_MESSAGE_CHARS", DEFAULT_MAX_MESSAGE_CHARS),
         history_turns=_int("HISTORY_TURNS", 12),
         max_output_tokens=_int("MAX_OUTPUT_TOKENS", 4096),
-        request_timeout_s=_int("REQUEST_TIMEOUT_S", 45),
-        model_attempt_timeout_s=_int("MODEL_ATTEMPT_TIMEOUT_S", 12),
-        retry_attempts=_int("RETRY_ATTEMPTS", 3),
+        thinking_level=_thinking_level(os.environ.get("THINKING_LEVEL", "")),
+        request_timeout_s=_int("REQUEST_TIMEOUT_S", 65),
+        model_attempt_timeout_s=_int("MODEL_ATTEMPT_TIMEOUT_S", 30),
+        # MODEL_ATTEMPTS; the older name RETRY_ATTEMPTS is still read when MODEL_ATTEMPTS is unset.
+        retry_attempts=_int("MODEL_ATTEMPTS", _int("RETRY_ATTEMPTS", 2)),
         trusted_proxy=_trusted_proxy(os.environ.get("TRUSTED_PROXY", "")),
         rate_limit_ip_per_min=_int("RATE_LIMIT_IP_PER_MIN", 20),
         rate_limit_session_per_min=_int("RATE_LIMIT_SESSION_PER_MIN", 12),

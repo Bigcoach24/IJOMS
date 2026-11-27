@@ -236,8 +236,18 @@ restart the machine, which clears open chats and resets the in-memory daily coun
 4. Watch `fly logs` for `chat_failed` and for `violations` in `chat_turn` for an hour. If worse, put
    the old id back and deploy again.
 
-A slower model may need `MODEL_ATTEMPT_TIMEOUT_S` (per attempt, default 12) raised, keeping
-`REQUEST_TIMEOUT_S` (whole turn, default 45) above attempts x attempt timeout plus back-off.
+Timeouts come from live measurement (gemini-3.5-flash, `THINKING_LEVEL=low`): median turn 8.7 s, p90
+13.7 s. Defaults: `MODEL_ATTEMPT_TIMEOUT_S` 30 (per attempt), `MODEL_ATTEMPTS` 2 (one retry after 2 s),
+`REQUEST_TIMEOUT_S` 65 (whole turn). They must stay in this order: request >= attempts x attempt timeout
++ back-off; the website's `CHAT_TIMEOUT_MS` (70 s, `src/lib/agentApi.ts`) > request; uvicorn
+`--timeout-graceful-shutdown` (75 s, Dockerfile) > request; Fly `kill_timeout` (85 s) > graceful shutdown.
+A test checks this. A slower model needs all of them raised together; measure first.
+
+`THINKING_LEVEL` (default `low`; `minimal`, `medium`, `high`, or `default` for the model's own) sets how
+much Gemini 3 thinks. Thinking is billed as output and is most of a turn's time: `low` gave the same
+answer quality as the model default with about 26% less latency and a third fewer output tokens.
+`minimal` was faster again but the safety guard had to replace more replies. Re-measure after a model
+change (`tests/test_core_live.py` plus a few chats) before changing it.
 
 ### Roll back a bad deploy
 

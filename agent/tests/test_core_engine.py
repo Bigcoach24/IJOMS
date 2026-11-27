@@ -386,8 +386,8 @@ async def test_429_is_retried_then_succeeds(repo: JsonCatalogueRepo) -> None:
 async def test_slow_first_attempt_is_retried_and_succeeds_inside_the_request_budget(
     repo: JsonCatalogueRepo, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    # Scaled-down copy of production: attempt timeout 0.3 s (12 s), real backoff shape 0.1 s x
-    # attempt (2 s x attempt), request budget 3 x 0.3 + 0.1 + 0.2 = 1.2 s < 1.5 s (45 s).
+    # Scaled-down copy of production: attempt timeout 0.3 s (30 s), real backoff shape 0.1 s x
+    # attempt (2 s x attempt), request budget 3 x 0.3 + 0.1 + 0.2 = 1.2 s < 1.5 s (65 s).
     monkeypatch.setattr(engine, "RETRY_BACKOFF_S", 0.1)
     settings = dataclasses.replace(SETTINGS, model_attempt_timeout_s=0.3, request_timeout_s=1.5)
     b = repo.get_business("demo")
@@ -439,9 +439,9 @@ async def test_unknown_price_product_never_enters_an_order(repo: JsonCatalogueRe
 
 def test_default_timeouts_fit_retries_inside_the_request_budget() -> None:
     s = Settings()
-    assert (s.model_attempt_timeout_s, s.request_timeout_s, s.retry_attempts) == (12, 45, 3)
-    pauses = sum(DEFAULT_BACKOFF_S * (i + 1) for i in range(s.retry_attempts - 1))   # 2 s + 4 s
-    assert pauses == 6
+    assert (s.model_attempt_timeout_s, s.request_timeout_s, s.retry_attempts) == (30, 65, 2)
+    pauses = sum(DEFAULT_BACKOFF_S * (i + 1) for i in range(s.retry_attempts - 1))   # 2 s
+    assert pauses == 2
     assert s.retry_attempts * s.model_attempt_timeout_s + pauses < s.request_timeout_s
 
 
@@ -452,6 +452,21 @@ def test_output_token_cap_and_temperature(repo: JsonCatalogueRepo) -> None:
     agent = build_agent(b, repo.policies("demo"), [], FakeLlm(), Settings().max_output_tokens)
     cfg = agent.generate_content_config
     assert cfg is not None and cfg.max_output_tokens == 4096 and cfg.temperature == 0.2
+
+
+@pytest.mark.parametrize("level,expected", [("low", "LOW"), ("minimal", "MINIMAL"), ("high", "HIGH"),
+                                            ("default", None)])
+def test_thinking_level_reaches_the_model_config(repo: JsonCatalogueRepo, level: str,
+                                                 expected: str | None) -> None:
+    assert Settings().thinking_level == "low"
+    b = repo.get_business("demo")
+    assert b is not None
+    agent = build_agent(b, repo.policies("demo"), [], FakeLlm(), 4096, level)
+    tc = agent.generate_content_config.thinking_config
+    if expected is None:
+        assert tc is None                                   # the model's own default
+    else:
+        assert tc is not None and tc.thinking_level.value == expected
 
 
 @pytest.mark.anyio

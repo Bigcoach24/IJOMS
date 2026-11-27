@@ -124,9 +124,10 @@ non-secret values live in `fly.toml` under `[env]`; secrets are set with `fly se
 | `MAX_MESSAGE_CHARS` | `800` | Longest customer message; longer gets `413 message_too_long`. |
 | `HISTORY_TURNS` | `12` | Past messages sent to the model as memory. |
 | `MAX_OUTPUT_TOKENS` | `4096` | Output token limit per model call. |
-| `MODEL_ATTEMPT_TIMEOUT_S` | `12` | Time limit for one model attempt. A slow attempt counts as failed. |
-| `REQUEST_TIMEOUT_S` | `45` | Time limit for the whole chat turn (all attempts and retries). Then `503 agent_unavailable`. |
-| `RETRY_ATTEMPTS` | `3` | Attempts when Gemini answers 429 or 503 (back-off 2 s, then 4 s). |
+| `THINKING_LEVEL` | `low` | How much the Gemini 3 model thinks before answering: `minimal`, `low`, `medium`, `high`, or `default` (send nothing: the model's own level). Thinking is billed as output and is most of a turn's time. `low` kept answer quality with about a third fewer output tokens and a quarter less latency than `default`; `minimal` was fastest but tripped the safety guard more. Unknown values fall back to `low`. |
+| `MODEL_ATTEMPT_TIMEOUT_S` | `30` | Time limit for one model attempt (about 2 x the measured p90 turn time of 14 s). A slower attempt is cut and retried. |
+| `REQUEST_TIMEOUT_S` | `65` | Time limit for the whole chat turn: 2 attempts of 30 s plus the 2 s pause. Then `503 agent_unavailable`. The website waits 70 s (`CHAT_TIMEOUT_MS`); the server drains for 75 s on shutdown and Fly kills after 85 s. |
+| `MODEL_ATTEMPTS` | `2` | Model attempts per turn, counting the first: a timeout, 429 or 503 is retried once after 2 s. The old name `RETRY_ATTEMPTS` is still read if `MODEL_ATTEMPTS` is unset. |
 | `RATE_LIMIT_IP_PER_MIN` | `20` | Chat messages per minute per IP. Profile and reset get their own looser bucket (3x, at least 30). |
 | `RATE_LIMIT_SESSION_PER_MIN` | `12` | Chat messages per minute per chat session. |
 | `DAILY_AI_CALL_CAP` | `800` | Model calls per UTC day for the whole service. Counts the real model calls each turn made (a turn often uses 2), including calls spent on a failed turn. Then `503 daily_cap_reached` until UTC midnight. Resets on restart. |

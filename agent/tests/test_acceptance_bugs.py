@@ -163,6 +163,33 @@ def test_bug12_shutdown_grace_covers_the_request_budget() -> None:
     assert grace >= budget and kill > grace
 
 
+def test_timeouts_follow_the_measured_latency_rule() -> None:
+    # Live p90 turn time at THINKING_LEVEL low was ~14 s. Rule: the request budget fits every attempt
+    # plus the back-off pauses; the browser waits longer than the request; shutdown drains longer.
+    s = Settings()
+    assert (s.retry_attempts, s.model_attempt_timeout_s, s.request_timeout_s) == (2, 30, 65)
+    pauses = sum(engine.RETRY_BACKOFF_S * (i + 1) for i in range(s.retry_attempts - 1))
+    assert s.request_timeout_s >= s.retry_attempts * s.model_attempt_timeout_s + pauses
+    api = (AGENT_ROOT.parent / "src" / "lib" / "agentApi.ts").read_text(encoding="utf-8")
+    m = re.search(r"CHAT_TIMEOUT_MS\s*=\s*([\d_]+)", api)
+    assert m is not None and int(m.group(1).replace("_", "")) > s.request_timeout_s * 1000
+    fly = tomllib.loads((AGENT_ROOT / "fly.toml").read_text(encoding="utf-8"))
+    g = re.search(r"--timeout-graceful-shutdown\s+(\d+)", (AGENT_ROOT / "Dockerfile").read_text(encoding="utf-8"))
+    assert g is not None and int(g.group(1)) > s.request_timeout_s
+    assert int(str(fly["kill_timeout"]).rstrip("s")) > int(g.group(1))
+
+
+def test_model_attempts_setting_and_old_name(monkeypatch: pytest.MonkeyPatch) -> None:
+    from ijoms_agent.config import load_settings
+    for n in ("MODEL_ATTEMPTS", "RETRY_ATTEMPTS"):
+        monkeypatch.delenv(n, raising=False)
+    assert load_settings().retry_attempts == 2
+    monkeypatch.setenv("RETRY_ATTEMPTS", "3")
+    assert load_settings().retry_attempts == 3          # old name still honoured
+    monkeypatch.setenv("MODEL_ATTEMPTS", "1")
+    assert load_settings().retry_attempts == 1          # new name wins
+
+
 # ---------------------------------------------------------------- BUG-13 (low) stale Dockerfile comment
 def test_bug13_dockerfile_proxy_comment_mentions_trusted_proxy() -> None:
     assert "TRUSTED_PROXY" in (AGENT_ROOT / "Dockerfile").read_text(encoding="utf-8")

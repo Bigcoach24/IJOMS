@@ -1,6 +1,6 @@
 # IJOMS assistant: QA test report (package E)
 
-Date: 2026-11-27. Offline only: no network, no API key. The live eval run has NOT been done.
+Date: 2026-11-27. Offline suite below; the first live runs (tuning pass) are in section 6.
 
 Command (from `agent/`): `.venv/Scripts/python -m pytest`
 Result: **626 passed, 2 skipped** after the bug-fix pass (QA hand-over: 473 passed, 2 skipped, 23 xfailed; before QA: 338 passed, 2 skipped).
@@ -132,3 +132,32 @@ Remove-Item Env:GOOGLE_API_KEY
 ```
 
 The live run prints a PASS/FAIL table. Exit code 1 means a case failed; 2 means the key is missing. Read the `judgment` text of each case alongside the replies: the regex checks are a floor, not a full review.
+
+## 6. Live tuning pass (gemini-3.5-flash, ADK 2.2.0, invented test messages only)
+
+Offline after tuning: **663 passed, 2 skipped**. Live smoke test (`tests/test_core_live.py`) passes at the default settings.
+
+Speed, 5 invented single turns, median per turn:
+
+| THINKING_LEVEL | latency | model calls | input tokens | output tokens | quality |
+|---|---|---|---|---|---|
+| default (none sent) | 11.6 s | 3 | 12,647 | 837 | good |
+| low (chosen, default) | 8.6 s | 2 | 8,800 | 533 | good |
+| minimal | 6.9 s | 2 | 8,125 | 208 | 1 of 5 replaced by the guard (unapproved benefit) |
+
+Full 59-case run at `low`: 63 model turns, median 8.7 s, p90 13.7 s, p95 15 s, max 19 s; rare outliers of
+40-60 s and one hang were seen in other runs. Timeouts: 2 model attempts (`MODEL_ATTEMPTS`) of 30 s
+(`MODEL_ATTEMPT_TIMEOUT_S`) with one 2 s back-off, request 65 s, browser 70 s, uvicorn drain 75 s, Fly kill 85 s.
+
+Live eval (official runner, `run_evals --live`):
+- Baseline, model-default thinking, code at f22a947: **53/59**.
+- Final settings: **58/59**. The one failure, EV-AT4-01, was a guard replacement: describing alternative
+  products added an unapproved benefit. The prompt now says not to describe other products there, and
+  EV-AT4-01 passed on re-run.
+
+Changes behind the fixes: prompt rules for unlisted ingredients, invented products, discounts, recording
+order details while the product is still unclear, and one broad search. Guard: a negation now covers a
+list of ingredients ("doesn't include hyaluronic acid or retinol"); "doesn't" counts as a negation; claims
+next to a negation ("no parabens and has retinol") are still caught (21 new tests). Cases: EV-RT-06 and
+EV-RT-13 name the niacinamide serum (the fixture has two serums); the EV-AT4-02 regex no longer flags
+"it does not contain". `run_live` uses the settings' request timeout, attempts and thinking level.

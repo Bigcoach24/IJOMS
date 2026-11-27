@@ -335,7 +335,8 @@ async def run_turn(
         )
         context = build_context(business, delivery, products, st, toolbox.order_for_model(), can_confirm)
         text = build_message(context, st, pre.redacted, settings.history_turns, settings.max_message_chars)
-        agent = build_agent(business, policies, toolbox.as_list(), model, settings.max_output_tokens)
+        agent = build_agent(business, policies, toolbox.as_list(), model, settings.max_output_tokens,
+                            settings.thinking_level)
         try:
             # Each attempt has its own timeout; the service's request_timeout_s covers all of them.
             out = await asyncio.wait_for(

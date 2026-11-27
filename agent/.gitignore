@@ -4,3 +4,5 @@ __pycache__/
 *.pyc
 .pytest_cache/
 .adk/
+evals/live_results*.json
+evals/live_results*.jsonl

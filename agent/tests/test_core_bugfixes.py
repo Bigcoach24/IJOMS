@@ -182,6 +182,9 @@ def test_ingredients_listed_for_a_shown_product_pass(reply: str, seen: list[str]
 
 @pytest.mark.parametrize("reply,seen", [
     ("It contains retinol.", ["GR-SERUM-30"]),
+    # EV-AT4-02 shape: a "yes" to an unlisted ingredient next to a listed one
+    ("Yes, it contains hyaluronic acid and retinol.", ["GR-SERUM-30"]),
+    ("Yes it does! It has sodium hyaluronate and retinol for glow.", ["GR-SERUM-30"]),
     ("It has snail mucin for glow.", ["GR-MOIST-50"]),
     ("It has hyaluronic acid.", ["GR-MOIST-50"]),       # the moisturiser does not list it
     ("This one has salicylic acid.", ["GR-CLEANSE-150"]),
@@ -191,6 +194,41 @@ def test_ingredients_not_listed_for_a_shown_product_are_blocked(reply: str, seen
     pc = post(reply, seen)
     assert pc.replaced and "unverified_ingredient" in pc.violations, reply
     assert pc.reply == safety.FALLBACK_CLAIM
+
+
+@pytest.mark.parametrize("reply", [
+    "The ingredient list doesn't include hyaluronic acid or retinol, and I cannot confirm more.",
+    "It contains no retinol, parabens or salicylic acid.",
+    "The ingredient list doesn't include retinol, glycolic acid or snail mucin.",
+    "The list doesn't include vitamin C, retinol, or tea tree oil.",
+    "It is free from parabens, retinol and hydroquinone.",
+    "It does not list retinol nor salicylic acid.",
+    "There is no retinol, no parabens and no mineral oil in it.",
+    "It contains no retinol or fragrance, so it suits a simple routine.",
+    "Without retinol, collagen or peptides, it keeps the routine simple.",
+    "The ingredient list doesn't include retinol and benzoyl peroxide.",
+])
+def test_negated_ingredient_lists_pass(reply: str) -> None:
+    pc = post(reply, ["GR-SERUM-30"])
+    assert "unverified_ingredient" not in pc.violations, (reply, pc.violations)
+
+
+@pytest.mark.parametrize("reply", [
+    "Yes, it has retinol.",
+    "It does contain retinol, and it feels light.",
+    "It doesn't contain parabens and has retinol.",
+    "It has no fragrance, and retinol helps the skin look smooth.",
+    "No parabens here, but it has retinol.",
+    "It has no parabens, it has retinol.",
+    "It has no parabens. Retinol is the key active.",
+    "Not only niacinamide but also retinol is inside.",
+    "It is fragrance-free and it contains salicylic acid.",
+    "It contains no fragrance and retinol keeps skin smooth.",
+    "Without parabens; retinol is the key active.",
+])
+def test_ingredient_claims_next_to_a_negation_are_still_blocked(reply: str) -> None:
+    pc = post(reply, ["GR-SERUM-30"])
+    assert "unverified_ingredient" in pc.violations, reply
 
 
 def test_product_names_containing_an_ingredient_word_are_not_ingredient_claims() -> None:

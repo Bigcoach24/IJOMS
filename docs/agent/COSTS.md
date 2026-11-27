@@ -36,7 +36,7 @@ These are facts from the code (`agent/ijoms_agent/`), not estimates:
   `HISTORY_TURNS = 12` past messages and the tool results so far. So **input tokens dominate**.
 - Output per call is limited by `MAX_OUTPUT_TOKENS = 4096`. Gemini "thinking" models bill thinking
   tokens as output tokens.
-- On 429/503 from Google the turn is retried up to `RETRY_ATTEMPTS = 3` times; failed attempts may
+- On 429/503 from Google the turn is tried up to `MODEL_ATTEMPTS = 2` times (30 s each, `THINKING_LEVEL=low`); failed attempts may
   still be billed.
 - Every `chat_turn` log line records `llm_calls`, `input_tokens` and `output_tokens`. **Use these real
   numbers instead of the estimates below as soon as the service has run for a few days.**

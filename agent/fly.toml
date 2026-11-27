@@ -17,7 +17,7 @@ app = "ijoms-agent"            # placeholder: change to the app name created in 
 primary_region = "lhr"
 
 kill_signal = "SIGTERM"        # uvicorn drains in-flight requests on SIGTERM
-kill_timeout = "60s"          # > uvicorn graceful shutdown (50 s) > request budget (45 s)
+kill_timeout = "85s"          # > uvicorn graceful shutdown (75 s) > request budget (65 s)
 
 [env]
   APP_ENV = "production"       # no /docs, localhost not allowed by CORS
@@ -26,9 +26,12 @@ kill_timeout = "60s"          # > uvicorn graceful shutdown (50 s) > request bud
   MODEL_NAME = "gemini-3.5-flash"
   LOG_LEVEL = "INFO"
   MAX_LLM_CALLS = "6"
-  # Whole request 45 s = room for 3 model attempts of 12 s each plus the 2 s and 4 s retry pauses.
-  REQUEST_TIMEOUT_S = "45"
-  MODEL_ATTEMPT_TIMEOUT_S = "12"
+  THINKING_LEVEL = "low"        # see README: minimal | low | medium | high | default
+  # Whole request 65 s = room for 2 model attempts of 30 s each plus the 2 s retry pause.
+  # 30 s is about 2 x the measured p90 turn time (14 s, THINKING_LEVEL low). See README.
+  REQUEST_TIMEOUT_S = "65"
+  MODEL_ATTEMPT_TIMEOUT_S = "30"
+  MODEL_ATTEMPTS = "2"
   # Client IP for per-IP rate limits. "fly" trusts Fly-Client-IP (set by Fly's edge, cannot be
   # forged through it). This assumes the API hostname is DNS-only (grey cloud) in Cloudflare, so
   # traffic reaches Fly directly. If the hostname is ever proxied (orange cloud) by Cloudflare, use

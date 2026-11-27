@@ -113,9 +113,9 @@ export class AgentApiError extends Error {
 
 export const BUSINESS_ID = "demo";
 export const MAX_MESSAGE_CHARS = 800;
-// Longer than the backend's whole-request budget (REQUEST_TIMEOUT_S = 45 s, which covers model
-// retries), so the browser never gives up while the server is still working.
-const CHAT_TIMEOUT_MS = 50_000;
+// 5 s longer than the backend's whole-request budget (REQUEST_TIMEOUT_S = 65 s, which covers
+// two model attempts and the retry pause), so the browser never gives up while the server is still working.
+const CHAT_TIMEOUT_MS = 70_000;
 const SHORT_TIMEOUT_MS = 10_000;
 
 const API_URL = (process.env.NEXT_PUBLIC_AGENT_API_URL ?? "").replace(/\/+$/, "");

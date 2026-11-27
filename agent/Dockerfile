@@ -24,5 +24,5 @@ EXPOSE 8080
 # --no-access-log: uvicorn's access log prints client IPs; the app writes a redacted one.
 # No --proxy-headers: X-Forwarded-For can be forged. The app reads the client IP only from the
 # header named by TRUSTED_PROXY (fly: Fly-Client-IP, cloudflare: CF-Connecting-IP, none: neither).
-# --timeout-graceful-shutdown 50 covers the 45 s request budget; fly.toml kill_timeout (60 s) is longer.
-CMD ["sh", "-c", "exec uvicorn ijoms_agent.service:app --host 0.0.0.0 --port ${PORT} --no-access-log --timeout-graceful-shutdown 50 --timeout-keep-alive 5"]
+# --timeout-graceful-shutdown 75 covers the 65 s request budget; fly.toml kill_timeout (85 s) is longer.
+CMD ["sh", "-c", "exec uvicorn ijoms_agent.service:app --host 0.0.0.0 --port ${PORT} --no-access-log --timeout-graceful-shutdown 75 --timeout-keep-alive 5"]
