@@ -1,0 +1,148 @@
+[
+  {
+    "business_id": "demo",
+    "id": "how-order",
+    "question": "How do I place an order?",
+    "answer": "Tell me which product you want. I will ask for your name, phone number, delivery city and address, then show a summary. In this demo no real order is placed.",
+    "tags": [
+      "order"
+    ]
+  },
+  {
+    "business_id": "demo",
+    "id": "delivery-time",
+    "question": "How long does delivery take?",
+    "answer": "Delivery times depend on your city. Port Harcourt and Oyigbo are usually same day or next day; Lagos and Abuja take a few working days. See the delivery details for your city.",
+    "tags": [
+      "delivery"
+    ]
+  },
+  {
+    "business_id": "demo",
+    "id": "delivery-areas",
+    "question": "Which cities do you deliver to?",
+    "answer": "Sample delivery cities are Port Harcourt, Oyigbo, Lagos and Abuja. If your city is not listed, a person from the team can check what is possible.",
+    "tags": [
+      "delivery"
+    ]
+  },
+  {
+    "business_id": "demo",
+    "id": "delivery-fee",
+    "question": "How much is delivery?",
+    "answer": "The delivery fee depends on the city. I will show it in your order summary once I know your city.",
+    "tags": [
+      "delivery"
+    ]
+  },
+  {
+    "business_id": "demo",
+    "id": "payment",
+    "question": "How do I pay?",
+    "answer": "This is a demo, so no payment is taken. In a real shop the team would share approved payment options after you confirm your order.",
+    "tags": [
+      "payment"
+    ]
+  },
+  {
+    "business_id": "demo",
+    "id": "returns",
+    "question": "What is your returns policy?",
+    "answer": "Sample policy: unopened products can be returned within 7 days. Opened skincare cannot be returned for hygiene reasons. A person from the team handles any return.",
+    "tags": [
+      "returns"
+    ]
+  },
+  {
+    "business_id": "demo",
+    "id": "refund",
+    "question": "Can I get a refund?",
+    "answer": "Refunds are handled by a person on the team. I can pass your request on to them.",
+    "tags": [
+      "refund",
+      "handover"
+    ]
+  },
+  {
+    "business_id": "demo",
+    "id": "authentic",
+    "question": "Are your products original?",
+    "answer": "Glow Demo Naturals is a fictional sample brand. In a real shop, this answer would describe where products are made and stored.",
+    "tags": [
+      "trust"
+    ]
+  },
+  {
+    "business_id": "demo",
+    "id": "skin-type",
+    "question": "How do I know my skin type?",
+    "answer": "A simple guide: if your face feels shiny by midday it is often oily; tight and flaky often means dry; both is combination. Tell me how your skin feels and I will suggest from our range.",
+    "tags": [
+      "skin"
+    ]
+  },
+  {
+    "business_id": "demo",
+    "id": "routine-order",
+    "question": "In what order should I use products?",
+    "answer": "A simple order is cleanser, toner, serum, moisturiser, then sunscreen in the morning. Each product page has its own usage steps.",
+    "tags": [
+      "routine"
+    ]
+  },
+  {
+    "business_id": "demo",
+    "id": "sunscreen-daily",
+    "question": "Do I need sunscreen every day?",
+    "answer": "Daily sunscreen is a common part of a skincare routine. Our Daily Shield Sunscreen SPF 50 is designed for the face. Reapply if you stay in strong sun.",
+    "tags": [
+      "sunscreen"
+    ]
+  },
+  {
+    "business_id": "demo",
+    "id": "patch-test",
+    "question": "Should I patch test first?",
+    "answer": "Yes, it is a good habit to test any new product on a small area first and wait a day. Stop using a product if your skin reacts.",
+    "tags": [
+      "safety"
+    ]
+  },
+  {
+    "business_id": "demo",
+    "id": "skin-reaction",
+    "question": "What if my skin reacts to a product?",
+    "answer": "Stop using it and rinse your skin with water. I cannot give medical advice, so please speak to a doctor or pharmacist if it does not settle. I can also pass you to a person on the team.",
+    "tags": [
+      "safety",
+      "handover"
+    ]
+  },
+  {
+    "business_id": "demo",
+    "id": "fragrance",
+    "question": "Are your products fragrance-free?",
+    "answer": "Please check each product ingredient list. I will only state what is in our product information and will tell you if I cannot confirm something.",
+    "tags": [
+      "ingredients"
+    ]
+  },
+  {
+    "business_id": "demo",
+    "id": "bundle",
+    "question": "Do you have a starter bundle?",
+    "answer": "Yes, the Starter Routine Bundle has the Gentle Daily Cleanser, Soft Cloud Moisturiser and Daily Shield Sunscreen at a bundle price.",
+    "tags": [
+      "bundle"
+    ]
+  },
+  {
+    "business_id": "demo",
+    "id": "contact",
+    "question": "How can I speak to a person?",
+    "answer": "Just say you would like to talk to a person and I will pass your details to the team. In this demo that is a simulated handover.",
+    "tags": [
+      "handover"
+    ]
+  }
+]

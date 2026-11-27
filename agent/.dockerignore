@@ -1,0 +1,17 @@
+**/.env
+**/.env.*
+!.env.example
+**/.adk
+**/__pycache__
+**/*.pyc
+.pytest_cache
+.venv
+tests
+evals
+migrations
+docs
+*.md
+fly.toml
+Dockerfile
+.dockerignore
+.gitignore

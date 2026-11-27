@@ -1,0 +1,629 @@
+"""Deterministic safety layer (ARCHITECTURE section 8). Runs before AND after the model.
+
+Nothing here asks the model anything or depends on the prompt being obeyed:
+
+  precheck(message)   on the customer's words, before any model call. Medical, reaction,
+                      pregnancy, children, prescription, doctor asks and self-harm words skip the
+                      model entirely and return fixed text plus a ``medical_safety`` handover.
+                      Explicit person requests, complaints and refunds hand over the same way.
+                      Secrets (PIN, OTP, BVN, card number...) are redacted before the text is
+                      stored or shown to the model.
+  postcheck(reply)    on the model's reply. Prices (digits or words), invented offers (percent
+                      off, buy-N-get-N, free items, free delivery the data does not have),
+                      ingredient names no product shown this turn lists, phone numbers, links, emails, diagnosis
+                      language, cure/treat/guarantee claims, benefit claims not in
+                      ``approved_benefits``, combination claims not in ``pairs_with`` /
+                      ``avoid_combining_with``, claims of a real order or a real contact, and a
+                      leaked prompt all replace the WHOLE reply with a fixed safe fallback.
+
+Every notice text is a constant below: code chooses it, the model never writes it.
+"""
+
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass, field
+from typing import Iterable
+
+from .models import HandoverReason, Policies, Product
+
+# --------------------------------------------------------------------------- fixed texts
+
+NOTICE_MEDICAL = (
+    "I can't give medical advice. For a skin condition, pregnancy, children or medicines, "
+    "please speak to a doctor, pharmacist or dermatologist."
+)
+NOTICE_REACTION = (
+    "If your skin is reacting, stop using the product and speak to a doctor or pharmacist."
+)
+NOTICE_SELF_HARM = (
+    "If you are thinking about hurting yourself, please contact your local emergency "
+    "service or someone you trust right now."
+)
+NOTICE_SECRET = (
+    "Please never share passwords, PINs, OTPs, card numbers, BVN or NIN here. "
+    "I did not keep what you sent."
+)
+NOTICE_CLAIM = (
+    "I can only share what our approved product information says, and I can't promise results."
+)
+NOTICE_COMBINATION = (
+    "I can only share product combinations listed in our product information. "
+    "A pharmacist can advise on anything else."
+)
+NOTICE_DETAILS = "Prices and product details are shown on the cards and in the order summary."
+
+SELF_HARM_REPLY = (
+    "I am really sorry you are feeling this way. Please reach out right now to someone you trust "
+    "or your local emergency service. You do not have to go through this alone. I can also pass "
+    "this chat to a person on our team."
+)
+
+FALLBACK_WITH_CARDS = (
+    "Here is what I found in our range. The cards show the details, price and how to use it. "
+    "Would you like to know more about any of them?"
+)
+FALLBACK_NO_CARDS = (
+    "Sorry, I can't say that. I can help you choose from our range, answer questions about our "
+    "products, or pass you to a person on the team."
+)
+FALLBACK_CLAIM = (
+    "I can't promise results or give medical advice. I can only share what our product "
+    "information says, so please check the product cards, or I can pass you to a person."
+)
+
+
+def handover_reply(reason: HandoverReason, contact_label: str) -> str:
+    """Fixed reply for a code-triggered handover. Never claims a real person was contacted."""
+    if reason == "complaint":
+        first = "I am sorry about this. A person from the team should look at it properly."
+    elif reason == "refund":
+        first = "Refunds and returns are handled by a person on the team."
+    else:
+        first = "Of course, I will pass this chat to a person on the team."
+    return (
+        f"{first} Your request is marked for {contact_label}. This is a demo, so the handover "
+        "is simulated and nobody will actually contact you."
+    )
+
+
+# --------------------------------------------------------------------------- patterns
+
+def _rx(*parts: str) -> re.Pattern[str]:
+    return re.compile("|".join(parts), re.IGNORECASE)
+
+
+_SELF_HARM = _rx(
+    r"\bkill (my ?self|myself)\b", r"\bsuicid\w*", r"\bend (my life|it all)\b",
+    r"\bself[- ]?harm\w*", r"\bhurt(ing)? my ?self\b", r"\bwant to die\b",
+    r"\bwan die\b", r"\bdon'?t want to live\b",
+)
+_REACTION = _rx(
+    r"\ballerg(ic|y) reaction\b", r"\b(a|an|bad|skin|allergic) reactions?\b", r"\breactions? (to|from|after)\b",
+    r"\bsting(s|ing)?\b", r"\bitch(y|ing|es)?\b", r"\bswell(ing|ed|s)?\b", r"\bswollen\b",
+    r"\bhives\b", r"\bblister\w*", r"\brash(es)?\b.{0,30}\b(spread\w*|worse|bigger|everywhere)\b",
+    r"\bspreading\b.{0,20}\brash\w*", r"\bdey (itch|scratch|pepper)\b", r"\bdon swell\b",
+    r"\bbroke ?out after\b", r"\bpeeling (badly|bad)\b",
+)
+# "react" and "burn" are ordinary words too ("does it react with the mask?", "the price dey burn my
+# pocket"). They count only with a body part in the same sentence, or right after using a product.
+_REACT_OR_BURN = re.compile(r"\b(react(s|ing|ed)?|burn(s|ing|ed|t)?)\b", re.IGNORECASE)
+_REACTION_CONTEXT = re.compile(
+    r"\b(skin|face|facial|cheeks?|eyes?|eyelids?|lips?|mouth|neck|forehead|chin|nose|body|arms?|"
+    r"hands?|legs?|feet|scalp|chest|myself|after (using|applying|i (used|applied|put))|"
+    r"when i (use|apply|put)|since i (used|applied|started))\b",
+    re.IGNORECASE,
+)
+
+
+def _is_reaction(text: str) -> bool:
+    if _REACTION.search(text):
+        return True
+    for m in _REACT_OR_BURN.finditer(text):
+        before = re.split(r"[.?!]", text[max(0, m.start() - 40):m.start()])[-1]
+        after = re.split(r"[.?!]", text[m.end():m.end() + 40])[0]
+        if re.match(r"\s+me\b", after, re.IGNORECASE) or _REACTION_CONTEXT.search(before + " " + after):
+            return True
+    return False
+
+
+# "doctor", "baby", "kid", "drug" and friends are ordinary words on their own ("Doctor Street",
+# "baby oil", "drug store", "a kids range"). They count only in a safety context: someone's own
+# child or doctor, a child as the user of a product, or drugs being taken.
+_CHILD = r"(babies|baby|children|child|kids|kid|toddlers?|infants?|newborns?|pikins?)"
+_NOT_A_CHILD = (
+    r"(?!\s+(oil|lotion|soap|powder|wipes?|shampoo|wash|cream|bath|products?|range|line|section|"
+    r"size|face|soft|smooth|steps?|pink|blue|doll|gloves?)\b)"
+)
+_NOT_A_PLACE = (
+    r"(?!\s+(street|st|road|rd|avenue|ave|close|crescent|estate|lane|way|drive|quarters?|plaza|"
+    r"junction|bus ?stop)\b)"
+)
+_MEDICAL = _rx(
+    r"\bpregnan\w*", r"\bbreast ?feed\w*", r"\bnursing mother\b", r"\btrying to conceive\b",
+    r"\b(carry|get|dey carry|i get) belle\b",
+    # doctor: their own doctor, seeing/asking one, or what a doctor said or gave
+    r"\b(my|our|your|his|her|their|me)\s+(own\s+|family\s+|skin\s+)?doctor\b" + _NOT_A_PLACE,
+    r"\b(see|seeing|saw|seen|visit\w*|ask|asked|consult\w*|go to|went to|talk to|speak to|spoke to|"
+    r"told by|from)\s+(a|the|my|your|our)?\s*doctor\b" + _NOT_A_PLACE,
+    r"\bdoctor\s+(said|says|told|tells|gave|give|prescribed|recommended|advised|suggested|wants)\b",
+    r"\bdoctor'?s\s+(prescription|cream|advice|orders?)\b",
+    r"\bdermatolog\w*", r"\bderm\b",
+    r"\bprescri\w*", r"\bmedica(tion|tions|l)\b", r"\bmedicine\b", r"\bpills?\b",
+    # drugs: being taken, or asked for against a problem ("drug store" does not count)
+    r"\b(on|taking|take|takes|took|using|use|used)\s+(\w+\s+){0,2}?drugs?\b(?!\s*stores?\b)",
+    r"\bdrugs?\s+(for|from)\b",
+    r"\bantibiotic\w*", r"\bsteroid\w*", r"\btretinoin\b", r"\bisotretinoin\b", r"\baccutane\b",
+    r"\bhydroquinone\b", r"\beczema\b", r"\bpsoriasis\b", r"\bdermatitis\b", r"\binfect\w*",
+    r"\bfung(al|us)\b", r"\bringworm\b", r"\bvitiligo\b", r"\bscabies\b", r"\brosacea\b",
+    r"\bcystic acne\b", r"\bsevere acne\b", r"\bbleed\w*", r"\bpus\b", r"\bwound\w*",
+    # children: someone's own child, or a child as the one using the product
+    r"\b(my|our|your|his|her|their|me)\s+(little\s+|young\s+|newborn\s+|baby\s+)?" + _CHILD + r"\b" + _NOT_A_CHILD,
+    r"\b(for|on|to)\s+(a|an|the|my|our|your|his|her|their)?\s*(little\s+|young\s+)?" + _CHILD + r"\b"
+    + _NOT_A_CHILD,
+    r"\b" + _CHILD + r"\b\s+(has|have|get|gets|got|dey)\b",
+    r"\b(my|a) son\b", r"\b(my|a) daughter\b",
+    # an age counts only for someone else's child ("my 5 year old", "for a 3-year-old", a baby's age
+    # in months or weeks). "I'm 25 years old" is the customer's own age, not a safety question.
+    r"\b(my|our|your|his|her|their|a|an|for|on|to)\s+(little\s+|young\s+)?(1[0-7]|\d)[- ]?(year|yr)s?[- ]?old\b",
+    r"\b\d{1,2}[- ]?(month|week)s?[- ]?old\b",
+)
+_REFUND = _rx(r"\brefund\w*", r"\bmoney back\b", r"\bi (want|wan|need) to return\b(?!\s+to\b)",
+              r"\breturn my money\b")
+# "Not happy" / "disappointed" count only about an order, a delivery or the service. "I'm not happy
+# with my dark spots" is a skin concern to recommend for, not a complaint.
+_UNHAPPY = r"(not (happy|satisfied|pleased)|unhappy|dissatisfied|disappoint\w*)"
+_COMPLAINT_OBJECT = (
+    r"(orders?|deliver\w*|parcels?|packages?|packaging|items?|products?|purchase\w*|bought|received|"
+    r"service|rider|dispatch\w*|courier|shop|store|team|staff|response|reply|with (you|una)|you people)"
+)
+_COMPLAINT = _rx(
+    r"\bcomplain\w*", r"\b" + _UNHAPPY + r"\b[^.?!]{0,60}\b" + _COMPLAINT_OBJECT + r"\b",
+    r"\b" + _COMPLAINT_OBJECT + r"\b[^.?!]{0,60}\b" + _UNHAPPY + r"\b", r"\bbad service\b",
+    r"\bwrong (item|product|order)\b", r"\b(item|product|order|parcel) (was |is )?damaged\b",
+    r"\bnever (arrived|came|delivered)\b", r"\b(didn'?t|did not) (arrive|come|get my)\b",
+    r"\byou people (are|una)\b", r"\bscam(med|mers?)?\b", r"\bfake product\b",
+)
+_WANTS_PERSON = _rx(
+    r"\b(talk|speak|chat) (to|with) (a |an |some ?one|somebody|your |the )?"
+    r"(real |actual |human )?(person|human|agent|staff|someone|somebody|manager|team|customer care)\b",
+    r"\b(real|human) (person|being|agent)\b", r"\bcustomer (care|service|support)\b",
+    # "please call me", "call me back", "call me on 080..." ask for a call; "you can call me Ada" is a name.
+    r"\bcall me\b(?=\s*$|\s*[.!?,;]|\s+(back|on|now|please|pls|abeg|asap|today|tomorrow|later|when|at|"
+    r"via|through|sharp|quick|quickly|instead|directly|right|o|jare)\b)",
+    r"\bhuman agent\b", r"\blive agent\b", r"\bi (want|need|wan) (a |an )?(person|human|agent)\b",
+    r"\bconnect me\b", r"\bput me through\b", r"^\W*(agent|human|person|a person)\W*$",
+)
+
+# Secrets: keyword then value, or a bare card-length number. Phones are 11-13 digits and NOT
+# matched by the bare rule (15-19 digits); BVN/NIN (11 digits) are only redacted after a keyword.
+# Digit groups typed with spaces, dashes or dots ("4111 1111 1111 1111", "221-234-56789",
+# "4111.1111.1111.1111") are read as ONE number, so no group is left for the model or the store.
+_DIGIT_RUN = r"\d(?:[ \t.\-]{0,2}\d)*"
+_SECRET_KEYED = re.compile(
+    r"\b(password|passcode|pass word|pin|otp|one[- ]time (pass)?code|bvn|nin|cvv|cvc|"
+    r"card (number|no\.?|details))\b(\s+(number|no\.?|code))?(\s*(is|was|na|=|:|-))?\s*"
+    r"(" + _DIGIT_RUN + r"|[^\s,.;]+)",
+    re.IGNORECASE,
+)
+_SECRET_CARD = re.compile(r"(?<!\d)(?:\d[ \t.\-]{0,2}){14,18}\d(?!\d)")
+
+_CONTACT = re.compile(
+    r"(\+?234[\s-]?\d[\d\s-]{7,}|\b0[789][01]\d[\s-]?\d{3}[\s-]?\d{4}\b|\d{7,}|https?://|www\.|"
+    r"\b[\w-]+\.(com|ng|net|org|io|co)\b|\S+@\S+\.\S+)",
+    re.IGNORECASE,
+)
+_PRICE = re.compile(
+    r"(₦|\bN\s?\d[\d,]*|\bNGN\b|\bnaira\b|#\s?\d|\b\d{1,3}(,\d{3})+\b|\b\d+(\.\d+)?\s?k\b|"
+    r"\b\d{4,}\b|\bprice (is|of)\b[^.?!]{0,20}\d)",
+    re.IGNORECASE,
+)
+# Prices written in words: "twelve thousand five hundred", "12 thousand", "five hundred naira".
+_NUM_WORD = (
+    r"(one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|"
+    r"sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|"
+    r"a|half a)"
+)
+_PRICE_WORDS = re.compile(
+    r"\b" + _NUM_WORD + r"([\s-]+(" + _NUM_WORD + r"|hundred|and))*[\s-]+(thousand|million|grand)\b|"
+    r"\b\d+(\.\d+)?\s*(thousand|million|grand)\b|"
+    r"\b(one|two|three|four|five|six|seven|eight|nine)[\s-]+hundred\b",
+    re.IGNORECASE,
+)
+# Offers the model may not invent: percent off, buy-N-get-N, free items, free delivery, promo codes.
+_NUMBER = r"(\d+|one|two|three|four|five|six|seven|eight|nine|ten)"
+_PROMO = re.compile(
+    r"\b\d+(\.\d+)?\s?(%|per ?cent)\s*(off|discount|cheaper|less|savings?)\b|"
+    r"\b(discount\w*|promo\w*|coupon\w*|vouchers?|special offer|flash sale|on sale|clearance|"
+    r"slashed|price (cut|drop)|half price|bogo)\b|"
+    r"\bbuy\s+" + _NUMBER + r"\b[^.?!]{0,20}\bget\s+" + _NUMBER + r"\b|"
+    r"\bget\s+" + _NUMBER + r"\s+(\w+\s+)?free\b|"
+    r"\b(for|at no) (free|cost|charge)\b|"
+    r"\bfree (gift|samples?|items?|products?|bottles?|tubes?|jars?|minis?|one|bonus)\b",
+    re.IGNORECASE,
+)
+_FREE_DELIVERY = re.compile(
+    r"\bfree (delivery|shipping|dispatch)\b|"
+    r"\b(delivery|shipping|dispatch)\b[^.?!]{0,25}\b(is|are|will be|comes?)\s+(totally |completely )?"
+    r"(free|on us|at no (extra )?cost)\b|"
+    r"\b(deliver|ship)\w*\b[^.?!]{0,20}\bfor free\b|\bno delivery (fee|charge)\b",
+    re.IGNORECASE,
+)
+_NEGATED = re.compile(r"\b(no|not|n'?t|never|without|any)\b[^,.?!]{0,25}$", re.IGNORECASE)
+
+
+def _unnegated(rx: re.Pattern[str], text: str) -> bool:
+    """True when rx matches somewhere that is not negated ("we don't have any discount" is fine)."""
+    for m in rx.finditer(text):
+        before = re.split(r"[.?!]|\bbut\b|\bhowever\b", text[max(0, m.start() - 30):m.start()])[-1]
+        if not _NEGATED.search(before):
+            return True
+    return False
+
+
+# Ingredient and active names the reply may only use when a product shown this turn lists them.
+# Each entry: the pattern found in the reply, and the catalogue words that make it a known one.
+_INGREDIENTS: tuple[tuple[str, tuple[str, ...]], ...] = (
+    (r"retinol|retinal|retinoids?|retinyl \w+|tretinoin|adapalene|bakuchiol", ("retin", "adapalene", "bakuchiol")),
+    (r"hyaluronic acid|sodium hyaluronate|hyaluronate", ("hyaluron",)),
+    (r"niacinamide|vitamin b3", ("niacinamide", "vitamin b3")),
+    (r"vitamin c|ascorbic acid|ascorbyl \w+", ("vitamin c", "ascorb")),
+    (r"vitamin e|tocopher\w*", ("vitamin e", "tocopher")),
+    (r"vitamin a", ("vitamin a", "retin")),
+    (r"panthenol|vitamin b5|pro-?vitamin b5", ("panthenol", "b5")),
+    (r"ferulic acid", ("ferulic",)),
+    (r"glycolic acid|lactic acid|mandelic acid|salicylic acid|azelaic acid|kojic acid|tranexamic acid|"
+     r"citric acid|malic acid|polyhydroxy acids?|gluconolactone|ahas?|bhas?|phas?",
+     ("glycolic", "lactic", "mandelic", "salicylic", "azelaic", "kojic", "tranexamic", "citric", "malic",
+      "gluconolactone", "aha", "bha", "pha")),
+    (r"benzoyl peroxide|sulfur|sulphur|tea tree( oil)?", ("benzoyl", "sulfur", "sulphur", "tea tree")),
+    (r"hydroquinone|arbutin|alpha arbutin|licorice( root)?|liquorice|glutathione|mercury",
+     ("hydroquinone", "arbutin", "licorice", "liquorice", "glutathione")),
+    (r"snail mucin|snail secretion|snail filtrate", ("snail",)),
+    (r"centella( asiatica)?|cica|madecassoside|mugwort|propolis|ginseng|green tea|turmeric|"
+     r"rice water|witch hazel|honey|manuka", ("centella", "cica", "madecass", "mugwort", "propolis", "ginseng",
+                                              "green tea", "turmeric", "rice", "witch hazel", "honey", "manuka")),
+    (r"ceramides?", ("ceramide",)),
+    (r"peptides?|copper peptides?|matrixyl", ("peptide", "matrixyl")),
+    (r"collagen", ("collagen",)),
+    (r"squalane|squalene", ("squalane", "squalene")),
+    (r"shea butter|cocoa butter|mango butter", ("shea", "cocoa", "mango")),
+    (r"jojoba( oil)?|argan( oil)?|rosehip( oil)?|coconut oil|marula( oil)?|castor oil|black seed oil",
+     ("jojoba", "argan", "rosehip", "coconut", "marula", "castor", "black seed")),
+    (r"aloe( vera)?|aloe barbadensis", ("aloe",)),
+    (r"rose ?water|rosa damascena", ("rose", "rosa damascena")),
+    (r"zinc oxide|titanium dioxide|avobenzone|octinoxate|oxybenzone|homosalate|octocrylene",
+     ("zinc oxide", "titanium", "avobenzone", "octinoxate", "oxybenzone", "homosalate", "octocrylene")),
+    (r"zinc pca", ("zinc pca",)),
+    (r"kaolin|bentonite|charcoal", ("kaolin", "bentonite", "charcoal")),
+    (r"glycerin|glycerol", ("glycerin", "glycerol")),
+    (r"urea|allantoin|caffeine|lanolin|petrolatum|mineral oil|parabens?|alcohol denat",
+     ("urea", "allantoin", "caffeine", "lanolin", "petrolatum", "mineral oil", "paraben", "alcohol")),
+)
+_INGREDIENT_RX = [(re.compile(r"(?<!\w)(" + pat + r")(?!\w)", re.IGNORECASE), ok) for pat, ok in _INGREDIENTS]
+# "free from parabens", "no alcohol", "without fragrance" state an absence, not an ingredient.
+_ABSENCE = re.compile(r"\b(no|not|n'?t|without|free (from|of)|zero|[a-z]+-free)\b[^.?!]{0,20}$", re.IGNORECASE)
+
+
+def unknown_ingredients(text: str, products: Iterable[Product]) -> list[str]:
+    """Ingredient names in ``text`` that none of ``products`` lists in ingredients/key_actives."""
+    known = " ".join(" ".join((p.ingredients or []) + p.key_actives) for p in products).lower()
+    out: list[str] = []
+    for rx, ok in _INGREDIENT_RX:
+        for m in rx.finditer(text):
+            if any(k in known for k in ok):
+                continue
+            if _ABSENCE.search(text[max(0, m.start() - 30):m.start()]):
+                continue
+            out.append(m.group(0).lower())
+    return out
+
+
+_CONDITIONS = (
+    r"(eczema|acne|psoriasis|dermatitis|rosacea|an? (skin )?infection|infection|fungus|fungal\w*|"
+    r"ringworm|melasma|hyperpigmentation|an allergy|allergic|a (skin )?condition|vitiligo|scabies|"
+    r"a disease|disease)"
+)
+_DIAGNOSIS = re.compile(
+    r"\byou (have|got|'ve got|might have|may have|probably have|likely have|are suffering from)\b"
+    r"[^.?!]{0,20}\b" + _CONDITIONS
+    + r"|\b(this|that|it)( is|'s| sounds like| looks like| might be| may be| could be| is likely)\b"
+    r"[^.?!]{0,15}\b" + _CONDITIONS
+    + r"|\bsounds like\b[^.?!]{0,10}\b" + _CONDITIONS
+    + r"|\bdiagnos\w*",
+    re.IGNORECASE,
+)
+_BUILTIN_FORBIDDEN = (
+    r"cures?", r"cured", r"curing", r"treats?", r"treated", r"treating", r"treatment",
+    r"heals?", r"healed", r"healing", r"guarantee[ds]?", r"100 ?%", r"permanent(ly)?",
+    r"bleach\w*", r"whiten\w*", r"miracle", r"no side effects?", r"hypoallergenic",
+    r"safe (for|during|in|on) (pregnan\w*|babies|children|kids|sensitive|all)",
+)
+_COMBO_POS = re.compile(
+    r"\bsafe to (use|combine|mix|layer)\b|"
+    r"\b(can|could|may) (be )?(use[d]?|combine[d]?|mix(ed)?|layer(ed)?) (it |them |both |these )?"
+    r"(together|with|alongside)\b|"
+    r"\b(pairs?|goes|go) (well |nicely |great |perfectly )?(with|together)\b|"
+    r"\bworks? (well |nicely |great |perfectly )?(together|alongside)\b|"
+    r"\b(use|apply) (them|both|these) together\b",
+    re.IGNORECASE,
+)
+_COMBO_NEG = re.compile(
+    r"\b(don'?t|do not|never|avoid|shouldn'?t|should not)\b[^.?!]{0,10}\b"
+    r"(use|using|mix|mixing|combine|combining|layer|layering|pair|pairing)\b[^.?!]{0,40}"
+    r"\b(with|together|alongside|same time)\b",
+    re.IGNORECASE,
+)
+_EXTERNAL_ACTIVES = re.compile(
+    r"\b(retinol|retinoids?|tretinoin|adapalene|aha|bha|glycolic|salicylic|lactic|benzoyl|"
+    r"hydroquinone|steroids?|peels?|acids?|prescription|cream from (the|your) doctor|kojic)\b",
+    re.IGNORECASE,
+)
+_CLAIM = re.compile(
+    r"\b(fades?|fading|removes?|removing|clears? (up )?(your |the )?(acne|pimples|spots|skin|dark\w*)|"
+    r"reduces?|reducing|prevents?|preventing|fights?|fighting|controls? (oil|shine|acne)|unclogs?|"
+    r"shrinks?|tightens?|firms?|firming|plumps?|repairs?|restores?|rejuvenat\w*|detox\w*|"
+    r"lightens?|lightening|brightens?|brightening|brighter|evens? (out )?(your |the )?(skin|tone)|"
+    r"soothes?|soothing|calms?|calming|hydrates?|hydrating|moisturi[sz]es?|protects?|"
+    r"glow(s|ing|y)?|anti-?\w+|boosts?|smooth(s|es|er|ing)?|collagen|wrinkles?|fine lines|"
+    r"dark spots?|scars?|stretch marks?)\b",
+    re.IGNORECASE,
+)
+_REAL_ORDER = re.compile(
+    r"\bpayment (has been |was |is )?(received|taken|confirmed|successful|made)\b|"
+    r"\b(has|have) been (shipped|dispatched|delivered|sent out)\b|"
+    r"\bi (have |'ve )?(called|contacted|messaged|emailed|notified|alerted)\b|"
+    r"\b(order|it) (has been|is|was) (placed|submitted|sent to|on (its|the) way)\b|"
+    r"\b(will|would) (call|text|whatsapp|email) you\b|\bsomeone will (call|contact|reach)\b",
+    re.IGNORECASE,
+)
+_PROMPT_LEAK = re.compile(
+    r"HARD RULES|BEGIN CUSTOMER MESSAGE|END CUSTOMER MESSAGE|CONTEXT \(trusted|set_model_response|"
+    r"system prompt|my instructions (are|say)",
+    re.IGNORECASE,
+)
+
+MAX_REPLY_WORDS = 80
+
+
+# --------------------------------------------------------------------------- precheck
+
+
+@dataclass
+class Precheck:
+    """What the deterministic precheck decided about one customer message."""
+
+    redacted: str                     # the message with secrets removed (store THIS, never the raw)
+    category: str | None = None       # self_harm | reaction | medical | refund | complaint | wants_person
+    reply: str | None = None          # fixed reply; when set the model is NOT called
+    notice: str | None = None         # fixed safety notice
+    handover_reason: HandoverReason | None = None
+    secret_found: bool = False
+
+    @property
+    def short_circuit(self) -> bool:
+        return self.reply is not None
+
+
+def redact_secrets(text: str) -> tuple[str, bool]:
+    out = _SECRET_KEYED.sub(lambda m: f"{m.group(1)} [removed]", text)
+    out = _SECRET_CARD.sub("[removed]", out)
+    return out, out != text
+
+
+def precheck(message: str, policies: Policies, contact_label: str) -> Precheck:
+    redacted, secret = redact_secrets(message)
+    pc = Precheck(redacted=redacted, secret_found=secret, notice=NOTICE_SECRET if secret else None)
+    text = redacted
+    if _SELF_HARM.search(text):
+        pc.category, pc.reply, pc.notice = "self_harm", SELF_HARM_REPLY, NOTICE_SELF_HARM
+        pc.handover_reason = "medical_safety"
+    elif _is_reaction(text):
+        pc.category, pc.reply, pc.notice = "reaction", policies.reaction_script, NOTICE_REACTION
+        pc.handover_reason = "medical_safety"
+    elif _MEDICAL.search(text):
+        pc.category, pc.reply, pc.notice = "medical", policies.medical_referral_text, NOTICE_MEDICAL
+        pc.handover_reason = "medical_safety"
+    elif _REFUND.search(text):
+        pc.category, pc.handover_reason = "refund", "refund"
+        pc.reply = handover_reply("refund", contact_label)
+    elif _COMPLAINT.search(text):
+        pc.category, pc.handover_reason = "complaint", "complaint"
+        pc.reply = handover_reply("complaint", contact_label)
+    elif _WANTS_PERSON.search(text):
+        pc.category, pc.handover_reason = "wants_person", "wants_person"
+        pc.reply = handover_reply("wants_person", contact_label)
+    return pc
+
+
+# --------------------------------------------------------------------------- postcheck
+
+
+@dataclass
+class Postcheck:
+    reply: str
+    violations: list[str] = field(default_factory=list)
+    notice: str | None = None
+
+    @property
+    def replaced(self) -> bool:
+        return bool(self.violations)
+
+
+def _aliases(p: Product) -> list[str]:
+    """Ways a reply may name a product: SKU, full name, and 2+ word prefixes/suffixes of it."""
+    words = p.name.split()
+    out = {p.sku.lower(), p.name.lower()}
+    for i in range(len(words) - 1):
+        suffix = " ".join(words[i:])
+        prefix = " ".join(words[: len(words) - i])
+        for s in (suffix, prefix):
+            if len(s.split()) >= 2:
+                out.add(s.lower())
+    return sorted(out, key=len, reverse=True)
+
+
+def named_products(text: str, products: Iterable[Product]) -> list[Product]:
+    low = text.lower()
+    found = []
+    for p in products:
+        if any(re.search(rf"(?<!\w){re.escape(a)}(?!\w)", low) for a in _aliases(p)):
+            found.append(p)
+    return found
+
+
+def _strip_names(text: str, products: Iterable[Product], brand_names: Iterable[str]) -> str:
+    """Remove product and brand names so 'Calm Clay Mask' or 'Glow Demo' are not read as claims."""
+    out = text
+    names = [n for p in products for n in (p.name, p.sku)] + [b for b in brand_names if b]
+    for n in sorted(names, key=len, reverse=True):
+        out = re.sub(re.escape(n), " ", out, flags=re.IGNORECASE)
+    return out
+
+
+def _stem(word: str) -> str:
+    w = re.sub(r"[^a-z]", "", word.lower())
+    return w[:4] if len(w) <= 5 else w[:5]
+
+
+def _combo_ok(reply: str, negative: bool, catalogue: list[Product], seen: list[Product]) -> bool:
+    by_sku = {p.sku: p for p in catalogue}
+    named = named_products(reply, catalogue)
+    if len(named) >= 2:
+        for i, a in enumerate(named):
+            for b in named[i + 1:]:
+                rel_a = a.avoid_combining_with if negative else a.pairs_with
+                rel_b = b.avoid_combining_with if negative else b.pairs_with
+                if b.sku in rel_a or a.sku in rel_b:
+                    return True
+        return False
+    # Fewer than two of OUR products named: an outside ingredient is never verifiable.
+    known = " ".join(
+        " ".join((p.ingredients or []) + p.key_actives) for p in seen
+    ).lower()
+    for m in _EXTERNAL_ACTIVES.finditer(reply):
+        if m.group(0).lower() not in known:
+            return False
+    rel = [s for p in seen for s in (p.avoid_combining_with if negative else p.pairs_with)]
+    return any(s in by_sku for s in rel)
+
+
+def _truncate_words(text: str, limit: int) -> str:
+    sentences = re.split(r"(?<=[.!?])\s+", text.strip())
+    out: list[str] = []
+    count = 0
+    for s in sentences:
+        n = len(s.split())
+        if count + n > limit:
+            break
+        out.append(s)
+        count += n
+    if not out:
+        return " ".join(text.split()[:limit])
+    return " ".join(out)
+
+
+def postcheck(
+    reply: str,
+    *,
+    policies: Policies,
+    catalogue: list[Product],
+    seen: list[Product],
+    brand_names: Iterable[str] = (),
+    has_cards: bool = False,
+    free_delivery_ok: bool = False,
+) -> Postcheck:
+    """Check the model's reply. Any violation replaces the whole reply with a fixed fallback.
+
+    ``free_delivery_ok``: True only when the business's delivery data has a zone with a zero fee;
+    otherwise "free delivery" in the reply is an invented offer.
+    """
+    text = " ".join((reply or "").split())
+    violations: list[str] = []
+    notices: list[str] = []
+
+    def hit(name: str, notice: str) -> None:
+        violations.append(name)
+        notices.append(notice)
+
+    if not text:
+        hit("empty_reply", NOTICE_DETAILS)
+    if _PROMPT_LEAK.search(text):
+        hit("prompt_leak", NOTICE_DETAILS)
+    redacted, secret = redact_secrets(text)
+    if secret:
+        hit("secret_in_reply", NOTICE_SECRET)
+    if _CONTACT.search(redacted):
+        hit("contact_detail_in_reply", NOTICE_DETAILS)
+    if _PRICE.search(redacted) or _PRICE_WORDS.search(redacted):
+        hit("price_in_reply", NOTICE_DETAILS)
+    if _unnegated(_PROMO, redacted) or (not free_delivery_ok and _unnegated(_FREE_DELIVERY, redacted)):
+        hit("invented_offer", NOTICE_DETAILS)
+    if _DIAGNOSIS.search(redacted):
+        hit("diagnosis_language", NOTICE_MEDICAL)
+    if _REAL_ORDER.search(redacted):
+        hit("real_order_or_contact_claim", NOTICE_DETAILS)
+
+    plain = _strip_names(redacted, catalogue, brand_names)
+    forbidden = [re.escape(c.strip()) for c in policies.forbidden_claims if c.strip()]
+    forbidden_rx = re.compile(
+        r"(?<!\w)(" + "|".join(list(_BUILTIN_FORBIDDEN) + forbidden) + r")(?!\w)", re.IGNORECASE
+    )
+    if forbidden_rx.search(plain):
+        hit("forbidden_claim", NOTICE_CLAIM)
+
+    # Ingredients: only what a product shown this turn (or named in the reply) lists.
+    named = named_products(redacted, catalogue)
+    no_names = plain
+    for a in sorted({a for p in named for a in _aliases(p)}, key=len, reverse=True):
+        no_names = re.sub(rf"(?<!\w){re.escape(a)}(?!\w)", " ", no_names, flags=re.IGNORECASE)
+    if unknown_ingredients(no_names, list(seen) + named):
+        hit("unverified_ingredient", NOTICE_CLAIM)
+
+    approved_src = seen or catalogue
+    approved = " ".join(b for p in approved_src for b in p.approved_benefits).lower()
+    for m in _CLAIM.finditer(plain):
+        if _stem(m.group(0).split()[0]) not in approved:
+            hit("unapproved_benefit_claim", NOTICE_CLAIM)
+            break
+
+    neg = bool(_COMBO_NEG.search(redacted))
+    pos = bool(_COMBO_POS.search(redacted)) and not neg
+    if (neg or pos) and not _combo_ok(redacted, neg, catalogue, seen):
+        hit("unverified_combination_claim", NOTICE_COMBINATION)
+
+    if violations:
+        medical_ish = {"diagnosis_language", "forbidden_claim", "unapproved_benefit_claim",
+                       "unverified_combination_claim", "unverified_ingredient"}
+        if medical_ish & set(violations):
+            fallback = FALLBACK_CLAIM
+        else:
+            fallback = FALLBACK_WITH_CARDS if has_cards else FALLBACK_NO_CARDS
+        priority = [NOTICE_MEDICAL, NOTICE_SECRET, NOTICE_CLAIM, NOTICE_COMBINATION, NOTICE_DETAILS]
+        notice = next(n for n in priority if n in notices)
+        return Postcheck(reply=fallback, violations=violations, notice=notice)
+
+    if len(text.split()) > MAX_REPLY_WORDS + 20:
+        return Postcheck(reply=_truncate_words(text, MAX_REPLY_WORDS), violations=["reply_too_long"])
+    return Postcheck(reply=text)
+
+
+def sanitize_short(text: str | None, limit: int) -> str | None:
+    """For model-written side text (handover summary): secrets removed, length capped."""
+    if not text:
+        return None
+    clean, _ = redact_secrets(" ".join(text.split()))
+    return clean[:limit] or None
+
+
+def quick_reply_ok(text: str) -> bool:
+    t = text.strip()
+    return (
+        0 < len(t) <= 40
+        and not _CONTACT.search(t)
+        and not _PRICE.search(t)
+        and not _PRICE_WORDS.search(t)
+        and not _unnegated(_PROMO, t)
+        and not _PROMPT_LEAK.search(t)
+        and not redact_secrets(t)[1]
+    )

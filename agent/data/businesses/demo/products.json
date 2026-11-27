@@ -1,0 +1,369 @@
+[
+  {
+    "business_id": "demo",
+    "sku": "GR-CLEANSE-150",
+    "name": "Gentle Daily Cleanser",
+    "category": "cleanser",
+    "size": "150 ml",
+    "price_ngn": 6500,
+    "ingredients": [
+      "Water",
+      "Coco-glucoside",
+      "Glycerin",
+      "Aloe barbadensis leaf juice",
+      "Fragrance-free base"
+    ],
+    "key_actives": [
+      "Aloe",
+      "Glycerin"
+    ],
+    "approved_benefits": [
+      "Cleanses the face without a tight feeling",
+      "Leaves skin feeling soft"
+    ],
+    "suitable_skin_types": [
+      "all",
+      "normal",
+      "dry",
+      "combination",
+      "oily",
+      "sensitive-feeling"
+    ],
+    "avoid_if": [
+      "You are allergic to aloe"
+    ],
+    "usage": "Massage a small amount onto damp face morning and night, then rinse with water.",
+    "pairs_with": [
+      "GR-TONER-120",
+      "GR-MOIST-50"
+    ],
+    "avoid_combining_with": [],
+    "reorder_interval_days": 60,
+    "image": "/products/GR-CLEANSE-150.svg",
+    "in_stock": true,
+    "blurb": "A soft foaming wash for everyday use."
+  },
+  {
+    "business_id": "demo",
+    "sku": "GR-TONER-120",
+    "name": "Hydrating Rose Toner",
+    "category": "toner",
+    "size": "120 ml",
+    "price_ngn": 7200,
+    "ingredients": [
+      "Water",
+      "Rosa damascena flower water",
+      "Glycerin",
+      "Panthenol"
+    ],
+    "key_actives": [
+      "Rose water",
+      "Panthenol"
+    ],
+    "approved_benefits": [
+      "Helps skin feel fresh and hydrated",
+      "Prepares skin for the next step"
+    ],
+    "suitable_skin_types": [
+      "all",
+      "normal",
+      "dry",
+      "combination"
+    ],
+    "avoid_if": [
+      "You are allergic to roses or rose products"
+    ],
+    "usage": "After cleansing, pat onto face with clean hands or a cotton pad. Follow with serum or moisturiser.",
+    "pairs_with": [
+      "GR-CLEANSE-150",
+      "GR-SERUM-30",
+      "GR-MOIST-50"
+    ],
+    "avoid_combining_with": [],
+    "reorder_interval_days": 75,
+    "image": "/products/GR-TONER-120.svg",
+    "in_stock": true,
+    "blurb": "An alcohol-free mist-like toner with rose water."
+  },
+  {
+    "business_id": "demo",
+    "sku": "GR-SERUM-30",
+    "name": "Clear Balance Niacinamide Serum",
+    "category": "serum",
+    "size": "30 ml",
+    "price_ngn": 12500,
+    "ingredients": [
+      "Water",
+      "Niacinamide",
+      "Zinc PCA",
+      "Glycerin",
+      "Sodium hyaluronate"
+    ],
+    "key_actives": [
+      "Niacinamide 5%",
+      "Zinc PCA"
+    ],
+    "approved_benefits": [
+      "Helps skin look more even and balanced",
+      "Lightweight hydration"
+    ],
+    "suitable_skin_types": [
+      "oily",
+      "combination",
+      "normal"
+    ],
+    "avoid_if": [
+      "You are allergic to niacinamide or zinc"
+    ],
+    "usage": "Apply 3 to 4 drops to clean skin in the evening, before moisturiser.",
+    "pairs_with": [
+      "GR-TONER-120",
+      "GR-MOIST-50",
+      "GR-SPF-50"
+    ],
+    "avoid_combining_with": [],
+    "reorder_interval_days": 60,
+    "image": "/products/GR-SERUM-30.svg",
+    "in_stock": true,
+    "blurb": "A light water-based serum for oily and combination skin."
+  },
+  {
+    "business_id": "demo",
+    "sku": "GR-VITC-30",
+    "name": "Bright Day Vitamin C Serum",
+    "category": "serum",
+    "size": "30 ml",
+    "price_ngn": 14800,
+    "ingredients": [
+      "Water",
+      "Ascorbyl glucoside",
+      "Glycerin",
+      "Ferulic acid",
+      "Sodium hyaluronate"
+    ],
+    "key_actives": [
+      "Vitamin C (ascorbyl glucoside)",
+      "Ferulic acid"
+    ],
+    "approved_benefits": [
+      "Helps skin look brighter and fresher",
+      "Supports a glowing look"
+    ],
+    "suitable_skin_types": [
+      "normal",
+      "dry",
+      "combination"
+    ],
+    "avoid_if": [
+      "You are allergic to vitamin C products"
+    ],
+    "usage": "Apply 3 to 4 drops to clean skin in the morning, then moisturiser and sunscreen.",
+    "pairs_with": [
+      "GR-MOIST-50",
+      "GR-SPF-50"
+    ],
+    "avoid_combining_with": [
+      "GR-MASK-75"
+    ],
+    "reorder_interval_days": 60,
+    "image": "/products/GR-VITC-30.svg",
+    "in_stock": true,
+    "blurb": "A morning serum for a brighter looking glow."
+  },
+  {
+    "business_id": "demo",
+    "sku": "GR-MOIST-50",
+    "name": "Soft Cloud Moisturiser",
+    "category": "moisturiser",
+    "size": "50 ml",
+    "price_ngn": 9800,
+    "ingredients": [
+      "Water",
+      "Shea butter",
+      "Squalane",
+      "Glycerin",
+      "Ceramide NP"
+    ],
+    "key_actives": [
+      "Shea butter",
+      "Squalane",
+      "Ceramide NP"
+    ],
+    "approved_benefits": [
+      "Moisturises skin",
+      "Leaves skin feeling soft and comfortable"
+    ],
+    "suitable_skin_types": [
+      "all",
+      "dry",
+      "normal",
+      "combination"
+    ],
+    "avoid_if": [
+      "You are allergic to shea or nut-derived products"
+    ],
+    "usage": "Apply a pea-sized amount to face and neck morning and night after serum.",
+    "pairs_with": [
+      "GR-CLEANSE-150",
+      "GR-SERUM-30",
+      "GR-VITC-30",
+      "GR-SPF-50"
+    ],
+    "avoid_combining_with": [],
+    "reorder_interval_days": 60,
+    "image": "/products/GR-MOIST-50.svg",
+    "in_stock": true,
+    "blurb": "A cushiony everyday cream with shea and ceramide."
+  },
+  {
+    "business_id": "demo",
+    "sku": "GR-SPF-50",
+    "name": "Daily Shield Sunscreen SPF 50",
+    "category": "sunscreen",
+    "size": "50 ml",
+    "price_ngn": 11000,
+    "ingredients": [
+      "Zinc oxide",
+      "Water",
+      "Squalane",
+      "Glycerin",
+      "Vitamin E"
+    ],
+    "key_actives": [
+      "Zinc oxide (mineral filter)"
+    ],
+    "approved_benefits": [
+      "Broad spectrum SPF 50 sun protection for the face",
+      "Lightweight, wears under makeup"
+    ],
+    "suitable_skin_types": [
+      "all",
+      "oily",
+      "combination",
+      "normal",
+      "dry"
+    ],
+    "avoid_if": [
+      "You are allergic to zinc oxide"
+    ],
+    "usage": "Apply generously as the last skincare step each morning. Reapply every 2 hours in strong sun.",
+    "pairs_with": [
+      "GR-MOIST-50",
+      "GR-VITC-30",
+      "GR-SERUM-30"
+    ],
+    "avoid_combining_with": [],
+    "reorder_interval_days": 45,
+    "image": "/products/GR-SPF-50.svg",
+    "in_stock": true,
+    "blurb": "A mineral SPF 50 for daily face protection."
+  },
+  {
+    "business_id": "demo",
+    "sku": "GR-BODY-250",
+    "name": "Shea Glow Body Lotion",
+    "category": "body",
+    "size": "250 ml",
+    "price_ngn": 8500,
+    "ingredients": [
+      "Water",
+      "Shea butter",
+      "Cocoa butter",
+      "Glycerin",
+      "Coconut oil"
+    ],
+    "key_actives": [
+      "Shea butter",
+      "Cocoa butter"
+    ],
+    "approved_benefits": [
+      "Moisturises dry skin on the body",
+      "Leaves skin feeling smooth with a light glow"
+    ],
+    "suitable_skin_types": [
+      "all",
+      "dry",
+      "normal"
+    ],
+    "avoid_if": [
+      "You are allergic to nuts or coconut"
+    ],
+    "usage": "Smooth over body after bathing while skin is still slightly damp.",
+    "pairs_with": [],
+    "avoid_combining_with": [],
+    "reorder_interval_days": 45,
+    "image": "/products/GR-BODY-250.svg",
+    "in_stock": true,
+    "blurb": "A rich body lotion with shea and cocoa butter."
+  },
+  {
+    "business_id": "demo",
+    "sku": "GR-MASK-75",
+    "name": "Calm Clay Weekly Mask",
+    "category": "mask",
+    "size": "75 ml",
+    "price_ngn": 9000,
+    "ingredients": [
+      "Kaolin",
+      "Water",
+      "Glycerin",
+      "Aloe barbadensis leaf juice"
+    ],
+    "key_actives": [
+      "Kaolin clay"
+    ],
+    "approved_benefits": [
+      "Helps skin feel clean and refreshed"
+    ],
+    "suitable_skin_types": [
+      "oily",
+      "combination",
+      "normal"
+    ],
+    "avoid_if": [
+      "You have broken or irritated skin"
+    ],
+    "usage": "Apply a thin layer once a week, leave for 10 minutes, rinse well. Do not let it dry fully.",
+    "pairs_with": [
+      "GR-CLEANSE-150"
+    ],
+    "avoid_combining_with": [
+      "GR-VITC-30"
+    ],
+    "reorder_interval_days": 90,
+    "image": "/products/GR-MASK-75.svg",
+    "in_stock": true,
+    "blurb": "A weekly clay mask for a fresh feeling."
+  },
+  {
+    "business_id": "demo",
+    "sku": "GR-BUNDLE-START",
+    "name": "Starter Routine Bundle",
+    "category": "bundle",
+    "size": "3 items",
+    "price_ngn": 24000,
+    "ingredients": null,
+    "key_actives": [],
+    "approved_benefits": [
+      "Gives you a simple cleanse, moisturise and protect routine in one purchase"
+    ],
+    "suitable_skin_types": [
+      "all",
+      "normal",
+      "combination",
+      "dry"
+    ],
+    "avoid_if": [],
+    "usage": "Contains Gentle Daily Cleanser, Soft Cloud Moisturiser and Daily Shield Sunscreen. Use each as described on its own page.",
+    "pairs_with": [
+      "GR-CLEANSE-150",
+      "GR-MOIST-50",
+      "GR-SPF-50"
+    ],
+    "avoid_combining_with": [],
+    "reorder_interval_days": 60,
+    "image": "/products/GR-BUNDLE-START.svg",
+    "in_stock": true,
+    "blurb": "Cleanser, moisturiser and sunscreen together at a bundle price."
+  }
+]

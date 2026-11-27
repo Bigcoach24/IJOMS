@@ -1,0 +1,65 @@
+# Fly.io config for the IJOMS skincare assistant API. Deploy from this folder (agent/).
+# NOTHING here is secret. The Gemini key is set by a human, never committed:
+#     fly secrets set GOOGLE_API_KEY=...
+#
+# ONE MACHINE ONLY in Phase 1. Sessions, rate limits and the daily AI-call cap live in memory,
+# so a second machine would split conversations and double the cap. First deploy with
+#     fly deploy --ha=false
+# and never `fly scale count` above 1 until sessions move to Supabase (SupabaseSessionStore).
+
+app = "ijoms-agent"            # placeholder: change to the app name created in the client's account
+
+# Region: London. There is no Fly region in West Africa. Nigerian internet traffic reaches the
+# world mostly over submarine cables that land in Europe (UK, Portugal, France), so London is
+# usually the lowest-latency choice from Lagos/Port Harcourt. Johannesburg (jnb) is closer on a
+# map but traffic from Nigeria often routes through Europe first, so it is usually slower.
+# London also suits a Supabase project in eu-west-2 later. Re-test with real users if in doubt.
+primary_region = "lhr"
+
+kill_signal = "SIGTERM"        # uvicorn drains in-flight requests on SIGTERM
+kill_timeout = "60s"          # > uvicorn graceful shutdown (50 s) > request budget (45 s)
+
+[env]
+  APP_ENV = "production"       # no /docs, localhost not allowed by CORS
+  # The website origin(s), comma-separated, no trailing slash. MUST be changed before going live.
+  ALLOWED_ORIGINS = "https://REPLACE-WITH-THE-WEBSITE-DOMAIN"
+  MODEL_NAME = "gemini-3.5-flash"
+  LOG_LEVEL = "INFO"
+  MAX_LLM_CALLS = "6"
+  # Whole request 45 s = room for 3 model attempts of 12 s each plus the 2 s and 4 s retry pauses.
+  REQUEST_TIMEOUT_S = "45"
+  MODEL_ATTEMPT_TIMEOUT_S = "12"
+  # Client IP for per-IP rate limits. "fly" trusts Fly-Client-IP (set by Fly's edge, cannot be
+  # forged through it). This assumes the API hostname is DNS-only (grey cloud) in Cloudflare, so
+  # traffic reaches Fly directly. If the hostname is ever proxied (orange cloud) by Cloudflare, use
+  # "cloudflare" (trusts CF-Connecting-IP) instead. "none" ignores both headers.
+  TRUSTED_PROXY = "fly"
+  RATE_LIMIT_IP_PER_MIN = "20"
+  RATE_LIMIT_SESSION_PER_MIN = "12"
+  DAILY_AI_CALL_CAP = "800"
+  SESSION_TTL_S = "7200"
+  MAX_SESSIONS = "5000"
+
+[http_service]
+  internal_port = 8080
+  force_https = true
+  # Always one machine awake: a sales chat should not wait for a cold start.
+  auto_stop_machines = "off"
+  auto_start_machines = true
+  min_machines_running = 1
+
+  [http_service.concurrency]
+    type = "requests"
+    soft_limit = 40
+    hard_limit = 60
+
+  [[http_service.checks]]
+    method = "GET"
+    path = "/health"
+    interval = "30s"
+    timeout = "5s"
+    grace_period = "20s"
+
+[[vm]]
+  size = "shared-cpu-1x"
+  memory = "512mb"

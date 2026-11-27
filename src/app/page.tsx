@@ -1,6 +1,6 @@
 import Image from "next/image";
 import AuditForm from "@/components/AuditForm";
-import SkincareDemo from "@/components/SkincareDemo";
+import DemoSwitch from "@/components/chat/DemoSwitch";
 import SocialLinks from "@/components/SocialLinks";
 
 const PAIN_POINTS = [
@@ -399,7 +399,7 @@ export default function Home() {
             </div>
 
             <div className="mx-auto mt-12 max-w-2xl">
-              <SkincareDemo />
+              <DemoSwitch />
             </div>
 
             <div className="mt-10 text-center">

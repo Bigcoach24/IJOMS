@@ -1,0 +1,12 @@
+# Pinned to the versions the offline tests passed on (Python 3.14.5, 2026-11-26).
+# Exact pins on purpose: google-adk changes quickly and a silent upgrade can break the agent.
+google-adk==2.2.0
+google-genai==2.8.0
+fastapi==0.137.1
+uvicorn==0.49.0
+httpx==0.28.1
+pydantic==2.13.4
+python-dotenv==1.2.2
+# test-only
+pytest==9.2.0
+anyio==4.13.0

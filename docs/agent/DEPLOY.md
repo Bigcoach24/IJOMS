@@ -1,0 +1,311 @@
+# Deploying the IJOMS assistant
+
+Written for a developer doing this for the first time. Read it all once before starting.
+
+## The rules
+
+1. **Every account belongs to IJOMS (the client).** IJOMS creates the Google, Fly.io, Cloudflare and
+   (later) Supabase accounts with an IJOMS email, adds billing, and invites you as a team member.
+2. **Never share or ask for passwords.** You sign in with your own login after accepting the invite.
+   If you leave the project, IJOMS removes you and nothing breaks.
+3. **Secrets never go in git, chat or email.** The Gemini key is typed by the key owner (or by you,
+   once, from the Google console) straight into `fly secrets set`. It is never in `fly.toml`, never in
+   a `NEXT_PUBLIC_*` variable and never in the website.
+4. **One backend machine.** Conversation memory, rate limits and the daily cap live in memory in
+   Phase 1. Two machines would split chats and double the cap.
+
+## What runs where
+
+```
+Customer's browser
+   |  https://<client-domain>            static website (Next.js) on Cloudflare
+   |  https://api.<client-domain>/v1/... CORS-checked JSON calls
+   v
+Fly.io app (region lhr, London, ONE machine)   holds GOOGLE_API_KEY
+   |
+   v
+Google Gemini API (key and billing owned by IJOMS, spending cap set)
+
+Supabase: NOT used in Phase 1.
+```
+
+## What you need before starting
+
+| Item | Who | Notes |
+|---|---|---|
+| Google AI (Gemini) API key in an IJOMS Google Cloud project, billing on, spending limit set | IJOMS | See COSTS.md for the caps |
+| Fly.io organisation owned by IJOMS, with a payment method; you invited as a member | IJOMS | |
+| Cloudflare account owned by IJOMS with the domain added; you invited as a member | IJOMS | |
+| The domain (registered to IJOMS) | IJOMS | |
+| `flyctl` installed on your computer | you | https://fly.io/docs/flyctl/install/ |
+| Git, Node.js and Python 3.14 | you | to build and test |
+
+Decide the two hostnames now. This guide uses:
+
+- website: `https://example.com` (and `https://www.example.com` if used)
+- API: `https://api.example.com`
+
+Replace them with the client's real domain everywhere below.
+
+---
+
+## Part 1: Backend on Fly.io
+
+All commands run from the `agent/` folder.
+
+### 1.1 Test first
+
+```powershell
+.venv\Scripts\activate
+python -m pytest
+```
+
+Everything must pass (the live test is skipped without a key). Do not deploy a red build.
+
+### 1.2 Sign in and find the client's organisation
+
+```powershell
+fly auth login          # opens the browser; sign in as YOURSELF
+fly orgs list           # note the IJOMS organisation slug
+```
+
+### 1.3 Create the app in the client's organisation
+
+Pick an app name that is free on Fly (for example `ijoms-agent`). Then:
+
+```powershell
+fly apps create ijoms-agent --org <ijoms-org-slug>
+```
+
+Open `fly.toml` and set `app = "ijoms-agent"` (the same name). Check, in `[env]`:
+
+- `APP_ENV = "production"`
+- `ALLOWED_ORIGINS` = the real website origin(s), comma-separated, `https://`, no trailing slash,
+  no path. Example: `"https://example.com,https://www.example.com"`. If this is wrong the website shows
+  "Could not reach the assistant" (the browser blocks the answer).
+- `MODEL_NAME = "gemini-3.5-flash"`
+- `TRUSTED_PROXY = "fly"` (see 1.6 on why the API hostname must be grey-cloud)
+- `primary_region = "lhr"` and, under `[http_service]`, `min_machines_running = 1` and
+  `auto_stop_machines = "off"` (always one warm machine).
+
+### 1.4 Set the secrets
+
+```powershell
+fly secrets set GOOGLE_API_KEY=<paste the key> -a ijoms-agent
+```
+
+Tips:
+- To keep the key out of your shell history, have the key owner type it, or clear history afterwards.
+- On an app with no machine yet, the secret is just stored and used by the first deploy. On a running
+  app, `fly secrets set` restarts the machine (open chats are lost).
+- `fly secrets list -a ijoms-agent` shows names and dates only, never values.
+
+`GOOGLE_API_KEY` is the only secret in Phase 1. Any other setting can also be overridden this way, but
+non-secret values belong in `fly.toml` so they are visible in git.
+
+### 1.5 First deploy
+
+```powershell
+fly deploy --ha=false
+```
+
+`--ha=false` creates exactly ONE machine (by default Fly creates two for high availability; that would
+split conversations). Fly builds the `Dockerfile` remotely, starts the machine in London and runs the
+`/health` check.
+
+Check it:
+
+```powershell
+fly status -a ijoms-agent                  # one machine, state "started", checks passing
+fly machines list -a ijoms-agent           # must show exactly ONE machine
+curl.exe https://ijoms-agent.fly.dev/health
+curl.exe https://ijoms-agent.fly.dev/v1/businesses/demo/public
+```
+
+If `fly machines list` ever shows two machines: `fly scale count 1 -a ijoms-agent`. Never scale above 1
+in Phase 1.
+
+Later deploys are just `fly deploy` (Fly keeps the machine count).
+
+### 1.6 API hostname on the client's domain (Cloudflare DNS)
+
+```powershell
+fly certs add api.example.com -a ijoms-agent
+```
+
+The command prints the DNS records Fly needs (usually a CNAME to `ijoms-agent.fly.dev`, or A/AAAA
+records, and sometimes an `_acme-challenge` record). In Cloudflare: **DNS > Records > Add record**,
+enter exactly what Fly printed, and set **Proxy status to "DNS only" (grey cloud)**.
+
+Why grey cloud: with `TRUSTED_PROXY = "fly"` the service reads the visitor's IP from Fly's
+`Fly-Client-IP` header for per-IP rate limits. If Cloudflare proxied the hostname (orange cloud),
+every visitor would appear as a Cloudflare IP and they would all share one rate-limit bucket. Fly
+also needs the grey cloud to issue its TLS certificate.
+
+Wait for `fly certs show api.example.com -a ijoms-agent` to report the certificate as issued, then:
+
+```powershell
+curl.exe https://api.example.com/health
+```
+
+---
+
+## Part 2: Website on Cloudflare
+
+> **OPEN ITEM (to be confirmed by the lead before anyone deploys the site).** `next.config.ts` uses
+> `cacheComponents: true` (Next.js 16.4). Whether this site can be published to Cloudflare as a plain
+> static export, or needs the OpenNext Cloudflare adapter (`@opennextjs/cloudflare`, which runs the
+> Next.js server on Cloudflare Workers), has **not been verified**. The two options are:
+>
+> 1. **Static export** (`output: "export"` in `next.config.ts`, publish the `out/` folder to
+>    Cloudflare Pages). Simplest and cheapest, only works if every page can be pre-rendered with the
+>    current config.
+> 2. **OpenNext Cloudflare adapter** (deploys to Cloudflare Workers). Supports more Next.js features,
+>    adds a dependency and a build step.
+>
+> The build commands, output folder and Cloudflare settings will be written here once one option is
+> tested. Do not guess them.
+
+What is already certain, whichever option is chosen:
+
+- **`NEXT_PUBLIC_AGENT_API_URL`** must be set in the Cloudflare build environment (Production) to
+  `https://api.example.com` (no trailing slash). It is baked into the JavaScript **at build time**:
+  changing it means rebuilding the site, not just restarting anything.
+- Do NOT set `NEXT_PUBLIC_AGENT_MOCK` in production. It turns on canned answers.
+- If `NEXT_PUBLIC_AGENT_API_URL` is empty and mock is off, the site shows the old scripted demo
+  (`SkincareDemo`) instead of the live chat. The site never breaks; it just is not live.
+- The custom domain (`example.com`, `www.example.com`) is attached to the Cloudflare project in the
+  Cloudflare dashboard. These website records can stay proxied (orange cloud); only the API hostname
+  must be grey.
+- Product images are served by the website from `public/products/`, not by the API.
+- Preview builds (Vercel previews, or Cloudflare preview URLs) have a different origin that is not in
+  `ALLOWED_ORIGINS`, so their live chat is refused by CORS. Use mock mode for previews, or add one
+  fixed preview origin to `ALLOWED_ORIGINS` deliberately.
+
+## Part 3: Check the whole thing
+
+1. Open `https://example.com`, go to the demo section: the header shows the assistant name and the
+   "demo" badge (not the old scripted demo).
+2. Ask "What is good for oily skin?": a reply with product cards and photos.
+3. Ask "I am pregnant, can I use the serum?": the fixed medical text and a handover banner.
+4. Start an order, give a name, phone `08031234567`, city `Lagos`, an address: the summary with
+   totals; reply "yes": `SIM-...` id and the "no order was placed" notice.
+5. Press Reset: a fresh chat.
+6. In another terminal, `fly logs -a ijoms-agent` shows `chat_turn` lines with token counts and no
+   message text.
+
+If the chat says "Could not reach the assistant": open the browser console. A CORS error means
+`ALLOWED_ORIGINS` does not exactly match the site origin (scheme, `www`, trailing slash). Fix it in
+`fly.toml` and `fly deploy`.
+
+---
+
+## Everyday operations
+
+### Read the logs
+
+```powershell
+fly logs -a ijoms-agent          # live stream; Ctrl+C to stop
+```
+
+Also in the Fly dashboard under the app's **Monitoring** tab. Lines are JSON. Look for:
+
+| `event` | Meaning |
+|---|---|
+| `startup` | Version, model name, whether a key is present, CORS origins |
+| `no_api_key` | `GOOGLE_API_KEY` missing: every chat answers `agent_unavailable` |
+| `chat_turn` | One answered turn: `llm_calls`, `input_tokens`, `output_tokens`, `violations`, `latency_ms`, `daily_used` |
+| `chat_failed` | Turn failed (`exc_type` only): model down, timeout, bad output |
+| `rate_limited` / `daily_cap_reached` | Limits doing their job |
+| `unhandled_error` | A bug: note the `request_id` and report it |
+
+Logs never contain what customers wrote. A customer can quote the `X-Request-ID` from a failed call to
+find the matching lines.
+
+### Change a setting
+
+Edit `[env]` in `fly.toml` and run `fly deploy`. For a secret: `fly secrets set NAME=value`. Both
+restart the machine, which clears open chats and resets the in-memory daily counter. Prefer quiet hours.
+
+### Change the model
+
+1. Check the new model id on Google's Gemini models page and its price (COSTS.md method).
+2. Locally: set `MODEL_NAME` in `.env`, run `python -m pytest` and the live smoke test
+   (`tests/test_core_live.py`, costs a few calls), and try a few chats against the local service.
+3. Set `MODEL_NAME = "<new-id>"` in `fly.toml`, `fly deploy`.
+4. Watch `fly logs` for `chat_failed` and for `violations` in `chat_turn` for an hour. If worse, put
+   the old id back and deploy again.
+
+A slower model may need `MODEL_ATTEMPT_TIMEOUT_S` (per attempt, default 12) raised, keeping
+`REQUEST_TIMEOUT_S` (whole turn, default 45) above attempts x attempt timeout plus back-off.
+
+### Roll back a bad deploy
+
+```powershell
+fly releases -a ijoms-agent --image       # lists releases with their image references
+fly deploy --image registry.fly.io/ijoms-agent:deployment-XXXXXXXX -a ijoms-agent
+```
+
+Use the image of the last good release. This redeploys the old code with the current `fly.toml` and
+secrets. Then fix the problem in git so the next normal deploy does not bring it back.
+
+### Restart
+
+```powershell
+fly apps restart ijoms-agent
+```
+
+Clears all chats and the daily counter. Usually not needed.
+
+---
+
+## Swap the placeholder brand for the client's data
+
+The demo brand lives in `agent/data/businesses/demo/`. Swapping it is a file change only: no code.
+
+1. Get from the client (see ARCHITECTURE.md section 12): brand profile and tone, 8-10 products with
+   prices, ingredients, approved benefit wording and photos, 15-20 approved FAQ answers, forbidden
+   claims and reaction wording, handover rules and contact label, delivery cities and fees.
+2. Replace the five files, keeping the same shape and keeping `"business_id": "demo"` in every record
+   (the website asks for business `demo`; using another id also needs a one-line change to
+   `BUSINESS_ID` in `src/lib/agentApi.ts`):
+   - `business.json`: brand name, assistant name, tone, greeting, disclaimer, contact label, up to 4
+     quick replies. Set `"placeholder": false` only for real client data.
+   - `products.json`: one object per product. `approved_benefits` is the ONLY place benefit claims
+     come from. Unknown values stay `null` (for example `price_ngn: null`): the assistant will say it
+     cannot confirm. `pairs_with` / `avoid_combining_with` must be SKUs from this file.
+   - `faqs.json`, `delivery.json` (cities and whole-naira fees), `policies.json`.
+3. Product photos: put one image per SKU in the website's `public/products/` folder and set each
+   product's `"image": "/products/<file>"`. Images are part of the WEBSITE, so the site must be rebuilt.
+4. Validate locally: start the service (`uvicorn ijoms_agent.service:app --port 8080 --env-file .env`).
+   It refuses to start on bad data and names the file and field. Then chat with it locally.
+5. Run `python -m pytest`. Some tests use the sample products by name; if they fail only because the
+   sample data changed, ask the lead before editing tests.
+6. `fly deploy` (the data is baked into the image) and rebuild the website if images changed.
+
+## When Supabase becomes needed
+
+Not in Phase 1. The schema is written (`agent/migrations/001_multi_business.sql`) but not applied,
+and `SupabaseSessionStore` is a stub. Supabase becomes needed when any of these is wanted:
+
+- chats that survive a deploy or restart, or more than one backend machine;
+- the client wants to see conversations, simulated orders or handovers (a dashboard or CRM);
+- reorder reminders and follow-ups (Phase 2);
+- several businesses edited without a redeploy.
+
+Then: IJOMS creates the Supabase project (London region suits the Fly app), the migration is applied
+from the Supabase SQL editor, the Supabase store and catalogue code are written and tested, and the
+service-role key is added with `fly secrets set` (server only, never in the website).
+
+## Secrets and settings checklist
+
+| Name | Where | Secret? | Value |
+|---|---|---|---|
+| `GOOGLE_API_KEY` | `fly secrets set` | yes | IJOMS-owned Gemini key |
+| `APP_ENV` | `fly.toml` | no | `production` |
+| `ALLOWED_ORIGINS` | `fly.toml` | no | `https://example.com,https://www.example.com` |
+| `TRUSTED_PROXY` | `fly.toml` | no | `fly` |
+| `MODEL_NAME` | `fly.toml` | no | `gemini-3.5-flash` |
+| limits (`DAILY_AI_CALL_CAP`, rate limits, timeouts) | `fly.toml` | no | see `agent/README.md` |
+| `NEXT_PUBLIC_AGENT_API_URL` | Cloudflare build env | no (public) | `https://api.example.com` |
+| `NEXT_PUBLIC_AGENT_MOCK` | not set in production | no | |

@@ -1,0 +1,29 @@
+{
+  "business_id": "demo",
+  "zones": [
+    {
+      "city": "Port Harcourt",
+      "fee_ngn": 2500,
+      "eta_text": "Same day or next day"
+    },
+    {
+      "city": "Oyigbo",
+      "fee_ngn": 3000,
+      "eta_text": "1 to 2 days"
+    },
+    {
+      "city": "Lagos",
+      "fee_ngn": 4500,
+      "eta_text": "2 to 4 working days"
+    },
+    {
+      "city": "Abuja",
+      "fee_ngn": 5000,
+      "eta_text": "2 to 4 working days"
+    }
+  ],
+  "not_covered_text": "We do not deliver to that city yet. A person from the team can check what is possible for you.",
+  "pickup": "Sample only: pickup is not available in this demo.",
+  "payment_info_text": "SAMPLE: payment details would be shared by the team after a real order is confirmed. No payment is taken in this demo.",
+  "returns_policy": "SAMPLE: unopened products can be returned within 7 days. Opened skincare cannot be returned."
+}
