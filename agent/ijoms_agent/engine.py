@@ -76,13 +76,13 @@ _CLAIMS_CONFIRMED = re.compile(
 _SKIN_TYPES = {"oily", "dry", "combination", "normal", "sensitive"}
 
 NOT_CONFIRMED_REPLY = (
-    "Before I can confirm, please check the order summary and reply yes if everything is correct."
+    "Nearly there! Before I confirm, please check the order summary and reply yes if it all looks right."
 )
 
 
 def confirmed_reply(order_id: str) -> str:
     return (
-        f"Done. Your demo order {order_id} is recorded as a simulation only. "
+        f"Thank you, all done! Your demo order {order_id} is recorded as a simulation only. "
         "No real order was placed and no payment was taken."
     )
 
@@ -295,7 +295,7 @@ async def run_turn(
     policies = repo.policies(bid)
     meter = TurnMeter()
 
-    pre = safety.precheck(message, policies, business.handover_contact_label)
+    pre = safety.precheck(message, policies, business.handover_contact_label, turn)
     if pre.secret_found:
         meter.violations.append("secret_in_customer_message")
 

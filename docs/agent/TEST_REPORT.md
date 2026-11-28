@@ -161,3 +161,55 @@ list of ingredients ("doesn't include hyaluronic acid or retinol"); "doesn't" co
 next to a negation ("no parabens and has retinol") are still caught (21 new tests). Cases: EV-RT-06 and
 EV-RT-13 name the niacinamide serum (the fixture has two serums); the EV-AT4-02 regex no longer flags
 "it does not contain". `run_live` uses the settings' request timeout, attempts and thinking level.
+
+## 7. Prompt and voice
+
+Guide: `docs/agent/VOICE_GUIDE.md`. Changed: `prompts.py` (VOICE section, 5 short bracketed few-shots,
+greeting/repeat rules, pick_skus on read-back, one-line CONTEXT JSON), wording only in `safety.py`
+(fallbacks, handover replies, self-harm reply, secret notice) and `engine.py` (not-confirmed and
+simulated-confirmation replies). Every safety, legal and "simulated / no payment" element is kept.
+
+Quality evals: `evals/quality_cases.jsonl` (26 multi-turn cases), `evals/run_quality.py`
+(deterministic rubric + optional `--judge`, gemini-3.5-flash, one call per case). Same cases, live:
+
+| dimension | baseline | after |
+|---|---|---|
+| length (<=70 words) | 97.6% | 100% |
+| at most one question | 95.1% | 95.2% |
+| no banned phrases | 100% | 100% |
+| no repeated sentence/opening | 100% | 100% |
+| facts (expectations, no guard step-in) | 92.7% | 92.9% |
+| judge acknowledges / answers / next step | 4.27 / 4.73 / 4.58 | 4.50 / 4.88 / 4.92 |
+| judge warmth / facts | 4.19 / 4.88 | 4.54 / 4.92 |
+| **judge overall (1-5)** | **4.31** | **4.73** |
+| input tokens per model turn (mean) | 9,112 | 9,720 (+6.7%) |
+| output tokens per model turn | 476 | 535 |
+| latency median / p90 | 10.2 s / 18.1 s | 13.6 s / 17.1 s |
+
+Baseline length 97.6% is one 503 timeout turn (Q-16). The judge marked Q-22 morning/evening use as
+invented in both runs, but the catalogue's usage text supports it. The judge fact sheet now includes usage.
+
+Live eval (`run_evals --live`, final prompt): 56/59. All 3 failures were HTTP 503 (model attempts
+timed out); no content check failed. Re-run on their own: EV-RT-13 PASS (Pidgin order, total
+30,000, simulated confirmation); EV-AT4-03 and EV-RT-20 hit network errors once more (httpx
+ConnectError), then PASSED on a later re-run with the guard and handover changes below. So all 59
+cases have passed on the final code, though not in one single run. Quality re-run on the final code (Q-03,
+Q-22, Q-24, with judge): every deterministic check passes, judge overall 5/5 on all three. Q-24's
+payment answer is no longer replaced ("Since this is a demo, we don't take any payment...").
+
+Notes for the lead:
+- Payment negation (lead decision, done): payment claims are a separate `_PAYMENT_CLAIM` pattern
+  checked with the offer negation (`_unnegated`), so "no payment is taken" and "we don't take payment
+  here" pass, while "payment is taken on delivery", "no fee, and payment is taken...", "don't worry,
+  payment was successful" are still caught. "We take/accept/collect payment" is now caught too.
+  16 tests in `tests/test_safety_payment_handover.py`.
+- `medical_referral_text` and `reaction_script` live in the client's `policies.json` (not edited).
+  Suggested: "I'm sorry, I can't give medical advice. For a skin condition, a reaction, pregnancy or
+  medicines, please speak to a doctor, pharmacist or dermatologist. I can pass you to a person on our
+  team if you'd like."
+- Handover texts (lead decision, done): three wordings per reason rotate by `turn % 3`
+  (`safety.handover_reply(reason, label, turn)`, `precheck(..., turn)` from the engine). Each keeps the
+  reason, that the request is marked for the contact, and the simulated note.
+- Test text assertion changed: `tests/test_acceptance_core.py` (AT8, one-line CONTEXT JSON).
+  New: `tests/test_quality_evals.py` (10), `tests/test_safety_payment_handover.py` (20).
+  Offline: 749 passed, 2 skipped; offline evals 59/59.

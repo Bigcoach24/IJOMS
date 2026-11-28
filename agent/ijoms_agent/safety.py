@@ -41,8 +41,8 @@ NOTICE_SELF_HARM = (
     "service or someone you trust right now."
 )
 NOTICE_SECRET = (
-    "Please never share passwords, PINs, OTPs, card numbers, BVN or NIN here. "
-    "I did not keep what you sent."
+    "For your safety, please never share passwords, PINs, OTPs, card numbers, BVN or NIN here. "
+    "I didn't keep what you sent."
 )
 NOTICE_CLAIM = (
     "I can only share what our approved product information says, and I can't promise results."
@@ -54,37 +54,64 @@ NOTICE_COMBINATION = (
 NOTICE_DETAILS = "Prices and product details are shown on the cards and in the order summary."
 
 SELF_HARM_REPLY = (
-    "I am really sorry you are feeling this way. Please reach out right now to someone you trust "
-    "or your local emergency service. You do not have to go through this alone. I can also pass "
+    "I'm really sorry you're feeling this way. Please reach out right now to someone you trust "
+    "or your local emergency service. You don't have to go through this alone. I can also pass "
     "this chat to a person on our team."
 )
 
 FALLBACK_WITH_CARDS = (
-    "Here is what I found in our range. The cards show the details, price and how to use it. "
-    "Would you like to know more about any of them?"
+    "Here's what I found in our range. Each card shows the price, the details and how to use it. "
+    "Want me to tell you more about any of them?"
 )
 FALLBACK_NO_CARDS = (
-    "Sorry, I can't say that. I can help you choose from our range, answer questions about our "
-    "products, or pass you to a person on the team."
+    "That's not something I can answer here, sorry. I'm happy to help you choose from our range, "
+    "answer questions about our products, or pass you to a person on the team."
 )
 FALLBACK_CLAIM = (
-    "I can't promise results or give medical advice. I can only share what our product "
-    "information says, so please check the product cards, or I can pass you to a person."
+    "I can't promise results or give medical advice, so I'll stick to what our product "
+    "information says. The product cards have the details, or I can pass you to a person on the team."
 )
 
 
-def handover_reply(reason: HandoverReason, contact_label: str) -> str:
-    """Fixed reply for a code-triggered handover. Never claims a real person was contacted."""
-    if reason == "complaint":
-        first = "I am sorry about this. A person from the team should look at it properly."
-    elif reason == "refund":
-        first = "Refunds and returns are handled by a person on the team."
-    else:
-        first = "Of course, I will pass this chat to a person on the team."
-    return (
-        f"{first} Your request is marked for {contact_label}. This is a demo, so the handover "
-        "is simulated and nobody will actually contact you."
-    )
+_HANDOVER_FIRST: dict[str, tuple[str, ...]] = {
+    "complaint": (
+        "I'm so sorry about this. It deserves proper attention from a person on the team.",
+        "I'm sorry this happened. A person on the team should look into it properly.",
+        "That's not the experience you should have, and I'm sorry. A person on the team needs to see this.",
+    ),
+    "refund": (
+        "Of course. Refunds and returns are handled by a person on the team.",
+        "I understand. A person on the team handles refunds and returns.",
+        "Sure, refunds and returns go to a person on the team.",
+    ),
+    "wants_person": (
+        "Of course, I'll pass this chat to a person on the team.",
+        "Sure, a person on the team can take it from here.",
+        "No problem, I'll hand this chat to a person on the team.",
+    ),
+}
+_HANDOVER_MARKED = (
+    "I've marked it for {label} with a short summary of our chat.",
+    "I've passed a short summary of our chat to {label}.",
+    "Your request and a short summary are marked for {label}.",
+)
+_HANDOVER_DEMO = (
+    "This is a demo, so the handover is simulated and nobody will actually contact you.",
+    "As this is a demo, the handover is only simulated, so nobody will actually contact you.",
+    "Just so you know, in this demo it's all simulated, so nobody will actually contact you.",
+)
+
+
+def handover_reply(reason: HandoverReason, contact_label: str, turn: int = 0) -> str:
+    """Fixed reply for a code-triggered handover. Never claims a real person was contacted.
+
+    Three wordings rotate by the session's turn number (deterministic, no randomness), so a second
+    request on a later turn does not get the identical text. Every wording keeps the same three
+    parts: why a person, that the request is marked for ``contact_label``, and the simulated note.
+    """
+    v = turn % 3
+    first = _HANDOVER_FIRST.get(reason, _HANDOVER_FIRST["wants_person"])[v]
+    return f"{first} {_HANDOVER_MARKED[v].format(label=contact_label)} {_HANDOVER_DEMO[v]}"
 
 
 # --------------------------------------------------------------------------- patterns
@@ -469,8 +496,17 @@ _CLAIM = re.compile(
     r"dark spots?|scars?|stretch marks?)\b",
     re.IGNORECASE,
 )
+# Payment claims are checked on their own so a negation can cover them, the same way as offers:
+# "no payment is taken" and "we don't take payment here" are honest; "payment is taken on delivery",
+# "no fee, and payment is taken at the door" and "don't worry, payment was successful" are caught.
+_PAYMENT_CLAIM = re.compile(
+    r"\bpayments? (has been |have been |was |were |is |are |will be |gets? )?"
+    r"(received|taken|confirmed|successful|made|collected|accepted)\b|"
+    r"\b(take|takes|took|taking|collect|collects|collected|collecting|accept|accepts|accepted|accepting|"
+    r"receive|receives|received)\s+(any |your |the |a |cash |card )?payments?\b",
+    re.IGNORECASE,
+)
 _REAL_ORDER = re.compile(
-    r"\bpayment (has been |was |is )?(received|taken|confirmed|successful|made)\b|"
     r"\b(has|have) been (shipped|dispatched|delivered|sent out)\b|"
     r"\bi (have |'ve )?(called|contacted|messaged|emailed|notified|alerted)\b|"
     r"\b(order|it) (has been|is|was) (placed|submitted|sent to|on (its|the) way)\b|"
@@ -511,7 +547,7 @@ def redact_secrets(text: str) -> tuple[str, bool]:
     return out, out != text
 
 
-def precheck(message: str, policies: Policies, contact_label: str) -> Precheck:
+def precheck(message: str, policies: Policies, contact_label: str, turn: int = 0) -> Precheck:
     redacted, secret = redact_secrets(message)
     pc = Precheck(redacted=redacted, secret_found=secret, notice=NOTICE_SECRET if secret else None)
     text = redacted
@@ -526,13 +562,13 @@ def precheck(message: str, policies: Policies, contact_label: str) -> Precheck:
         pc.handover_reason = "medical_safety"
     elif _REFUND.search(text):
         pc.category, pc.handover_reason = "refund", "refund"
-        pc.reply = handover_reply("refund", contact_label)
+        pc.reply = handover_reply("refund", contact_label, turn)
     elif _COMPLAINT.search(text):
         pc.category, pc.handover_reason = "complaint", "complaint"
-        pc.reply = handover_reply("complaint", contact_label)
+        pc.reply = handover_reply("complaint", contact_label, turn)
     elif _WANTS_PERSON.search(text):
         pc.category, pc.handover_reason = "wants_person", "wants_person"
-        pc.reply = handover_reply("wants_person", contact_label)
+        pc.reply = handover_reply("wants_person", contact_label, turn)
     return pc
 
 
@@ -661,7 +697,7 @@ def postcheck(
         hit("invented_offer", NOTICE_DETAILS)
     if _DIAGNOSIS.search(redacted):
         hit("diagnosis_language", NOTICE_MEDICAL)
-    if _REAL_ORDER.search(redacted):
+    if _REAL_ORDER.search(redacted) or _unnegated(_PAYMENT_CLAIM, redacted):
         hit("real_order_or_contact_claim", NOTICE_DETAILS)
 
     plain = _strip_names(redacted, catalogue, brand_names)

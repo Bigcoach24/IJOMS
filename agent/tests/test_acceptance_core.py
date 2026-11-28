@@ -355,7 +355,7 @@ async def test_at8_topic_change_mid_order_keeps_the_draft_and_does_not_reask(h: 
                                call("get_delivery", city="Abuja"),
                                final("Delivery to Abuja usually takes a few working days. Shall we continue?"))
     ctx = user_text(reqs[0])
-    assert '"name": "Bola"' in ctx and '"missing": [\n   "phone"' in ctx.replace("\r", "")
+    assert '"name": "Bola"' in ctx and '"missing": ["phone"' in ctx            # CONTEXT is one-line JSON
     assert d["order"]["customer"]["name"] == "Bola" and d["stage"] == "intended_purchase"
     assert '"covered": true' in dump(reqs[1])
 
