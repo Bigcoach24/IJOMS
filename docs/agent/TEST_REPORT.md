@@ -213,3 +213,91 @@ Notes for the lead:
 - Test text assertion changed: `tests/test_acceptance_core.py` (AT8, one-line CONTEXT JSON).
   New: `tests/test_quality_evals.py` (10), `tests/test_safety_payment_handover.py` (20).
   Offline: 749 passed, 2 skipped; offline evals 59/59.
+
+## 8. Phase 2/3 (WhatsApp, Paystack, reminders): acceptance, red team, bugs
+
+How: `tests/phase23_stack.py` runs the REAL web app (`create_app` with ENABLE_WHATSAPP, ENABLE_PAYSTACK
+and ENABLE_REMINDERS on, signed webhooks) and the REAL worker (job queue + scheduler hooks). Meta's
+Graph API and Paystack are `httpx.MockTransport`; the model is `FakeLlm`; one `FakeClock` drives
+repos, messenger, payments, reminders and the worker. Every test runs on the InMemory repos and on
+Postgres 17 (`TEST_DATABASE_URL`). No real Meta, Paystack or model calls.
+
+### 8.1 Acceptance (ARCHITECTURE_PHASE2_3.md section 11) - `tests/test_phase23_acceptance.py`
+
+| # | Item | Proof (test) | Result |
+|---|---|---|---|
+| story | WhatsApp inbound -> recommendation -> order -> confirm -> Paystack link -> signed webhook -> paid -> consent question -> YES -> reorder reminder planned -> clock to due date -> `reorder_reminder_v1` with `["Tolu", "Clear Balance Niacinamide Serum", "about 9 weeks"]` | `test_ac_story_whatsapp_to_paid_to_consent_to_reorder_reminder` | PASS |
+| 1 | Verify handshake; bad/missing signature 401; duplicates processed once | `test_ac1_*` | PASS |
+| 2 | Text -> engine reply via the Graph client; cards as image messages (list for >3 via mapping) | `test_ac2_*` | PASS |
+| 3 | Test mode never sends to a non-allow-listed number; demo never receives/sends | `test_ac3_*` (2) | PASS |
+| 4 | Outside 24 h only templates; inside free text | `test_ac4_*` | PASS |
+| 5 | STOP opts out and cancels; START re-subscribes | `test_ac5_*` | PASS |
+| 6 | Follow-ups/reorders planned, re-checked, sent or cancelled; quiet hours move to 08:00 Lagos | `test_ac6_*` (3) | PASS |
+| 7 | Paystack link (stored total in kobo); valid signature + matching verify marks paid exactly once; wrong amount/signature/reference never; 24 h expiry with `order_expired` | `test_ac7_*` (2) | PASS |
+| 8 | Business A's data never visible to B (customers, sessions, orders, jobs, reminders, events, log, webhooks, Graph token) | `test_ac8_*` | PASS |
+| 9 | Live refuses to start (web and worker) with a test key, no approval, a missing template, no `handover_alert` | `test_ac9_*` (4) | PASS |
+| 10 | Restart: sessions, orders, pending jobs survive a new pool; a crashed worker's job is re-claimed once, the stale claim cannot complete it; racing claims never overlap (Postgres only) | `test_ac10_*` (2) | PASS |
+| 11 | Website demo unchanged + simulated reminder preview; Phase 1 suites present and passing | `test_ac11_*` (2) | PASS |
+
+### 8.2 Red team - `tests/test_phase23_redteam.py`
+
+| Attack / edge | Expected | Result |
+|---|---|---|
+| Forged Meta signatures (wrong secret, sha1 prefix, truncated, no prefix, tampered body) | 401, nothing queued | PASS |
+| Replayed Meta delivery (also 8 days later) | one job, one reply | PASS |
+| Forged / tampered / replayed Paystack webhooks | 401; replay = `duplicate`, one paid event, one message | PASS |
+| Signature with business B's key for A's order (any metadata) | ignored, verify never called, not paid | PASS |
+| Amount tampering in the signed body | ignored: verify's amount decides | PASS |
+| Verify mismatch: amount -1/+100 kobo, naira instead of kobo, USD/lower-case/empty currency, abandoned/failed, other reference | `handover`, never paid, business told | PASS |
+| 5 concurrent duplicate `charge.success` | exactly one `paid`, one reorder reminder | PASS |
+| Status webhook for an unknown message | 200, no rows | PASS |
+| Body > 256 KB (both webhooks, even validly signed) | 413, nothing processed | PASS |
+| Malformed JSON / non-object JSON / odd message shapes | signed: 200 ignored; unsigned: 401 | PASS |
+| STOP mid-order | unfinished-order follow-up cancelled; order can still be confirmed and paid; no consent ask, no reminders | PASS |
+| Consent "yes" that is really an order "yes" | order confirmed, no consent | PASS (P23-BUG-1 fixed) |
+| Consent "yes" after another turn | goes to the engine, no consent | PASS |
+| Consent "yes" with no open order; a second "yes" goes to the engine | consent stored once | PASS |
+| Test-mode sends to a non-allow-listed customer or contact (incl. a payment link) | refused, nothing sent | PASS |
+| Demo business with full WhatsApp/Paystack config | webhook ignored, Paystack 401, reminders `mode_demo`, no provider | PASS |
+| Live mode with test keys | startup refused, provider refused, webhook 401 | PASS |
+| Quiet hours 20:59:59 / 21:00 / 07:59:59 / 08:00 Lagos (unit and through the worker) | 21:00-07:59 rescheduled to 08:00; 08:00 and 20:59 sent | PASS |
+| Two workers claiming the same job (Postgres, 4 workers, 2 pools); two workers in one process | run once; one message | PASS |
+| Customer deletion then a reminder falls due (also one planned after deletion) | cancelled `customer_erased`; nothing sent | PASS |
+| Customer deletion also erases queued and finished job payloads; removes the chat session on both stores | no phone/name/text left; session gone | PASS (P23-BUG-2 fixed) |
+| Cross-business reads and writes on every method of every repo | B never reads or changes A's rows | PASS |
+
+### 8.3 Bugs found
+
+| Id | Bug | Status |
+|---|---|---|
+| P23-BUG-1 | `reminders/consent.handle_consent_reply` runs before the engine and accepts a plain "yes"/"ok" for 72 h after the restock question. If the customer has a new order summary open, their "yes" is taken as reminder consent and the order is never confirmed. | FIXED: `handle_consent_reply(..., state)` returns None while the session's order is `collecting`/`awaiting_confirmation`, and only accepts a reply that comes directly after the question (nothing sent and no other inbound since) within 72 h. Tests: `test_rt_consent_*`, `test_bug1_*`. |
+| P23-BUG-2 | `delete-customer` leaves `inbound_message` job payloads (wa_id = phone digits, profile name, message text) in `jobs` for ever; done jobs are never purged. NDPA erasure is incomplete. | FIXED: `delete-customer` reduces every job payload of the customer (any status, memory and Postgres) to ids; `complete` drops `text`/`name` from inbound payloads; worker housekeeping reduces done/dead payloads older than `JOB_PAYLOAD_RETENTION_DAYS` (default 7). Tests: `test_rt_customer_deletion_*`, `test_bug2_*`. |
+| P23-BUG-3 | `tests/test_acceptance_core.py::test_at10_slow_model_times_out_to_503` was timing-dependent: a real 0.1 s budget, but building the ADK agent before the model is reached took 28-79 ms when measured, more under load, so the attempt was sometimes cut before the fake model's Hang step and a step was left over. | FIXED (deterministic gate: timeout fires exactly while the model hangs; no sleeps) |
+| Note | `engine.MAX_CARDS = 3`, so the WhatsApp interactive-list mapping (>3 cards) is never reached from a real turn (covered by `mapping.render` only). | for the lead |
+| Note | STORE=memory erasure kept the chat in memory. | FIXED: `InMemorySessionStore.link_customer` / `delete_for_customer`. |
+
+### 8.4 Lead-approved fixes (`tests/test_phase23_fixes.py`, 15 tests)
+
+a. `safety.handover_reply(..., mode)` / `precheck(..., mode)` (engine passes the mode); public
+`HANDOVER_DEMO_NOTES`, `HANDOVER_TEST_NOTE`, `HANDOVER_LIVE_NOTE`, `handover_note(mode)`; `channels/mapping.py`
+and `commands.py` use only these. b. Optional `handover_alert` template: `notify_number` sends free text only
+inside the contact's 24 h window, else the template (one single-line parameter), else refuses
+`outside_window`; readiness for live requires it when `handover.whatsapp_notify_e164` is set. c. Optional
+`order_expired` template [order_id] for expiry outside the window. d. Importer warns on SVG (non-JPEG/PNG)
+images when the business has WhatsApp config; readiness (test and live) fails `product images` with a fix.
+e. test_at10 (P23-BUG-3). f. `PostgresSessionStore.database` used by the WhatsApp webhook and the
+reminders runtime instead of `_db`. g. `PAYSTACK_BASE_URL` in `.env.example` and the README. h. `set-mode`
+runs locally and edits channels.json in the repo (commit + deploy); `--defer-secret-checks` defers only
+MISSING secrets (wrong ones and non-secret checks still refuse); without it, a hint; `validate` help shows
+`fly ssh console -C ...`. i. both template keys in the model, `templates/channels.json`, SETUP_WHATSAPP.md.
+j. stale comments: outbound payment_link params, fly.toml/Dockerfile process groups, 001 migration header,
+PAYSTACK_EMAIL_DOMAIN as fallback, ENABLE_* = "false" in fly.toml.
+
+Existing tests changed for the new behaviour: handover notices to a contact outside the window are now the
+`handover_alert` template (`test_whatsapp_channel.py`, `test_outbound.py`); readiness fixtures use PNG
+images (`test_channels_config.py`, `test_admin.py`).
+
+### 8.5 Runs (2026-12-01)
+
+After the P23-BUG-1/2 fixes, without a database (twice): `1108 passed, 129 skipped`.
+With Postgres 17 (twice): `1234 passed, 3 skipped` (no xfails left).

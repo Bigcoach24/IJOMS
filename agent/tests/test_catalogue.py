@@ -115,9 +115,10 @@ def test_response_contract_keys() -> None:
     r = ChatResponse(session_id="s" * 16, reply="hi", meta={"turn": 1, "latency_ms": 5})
     assert set(r.model_dump()) == {
         "session_id", "reply", "stage", "cards", "quick_replies", "order", "handover",
-        "safety_notice", "simulated", "meta",
+        "safety_notice", "simulated", "meta", "reminder_preview",
     }
     assert r.simulated is True and r.stage == "enquiry" and r.order is None
+    assert r.reminder_preview is None
     o = OrderView(status="collecting")
     assert set(o.model_dump()) == {
         "status", "items", "subtotal_ngn", "delivery_fee_ngn", "total_ngn", "customer", "missing",

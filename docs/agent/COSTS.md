@@ -105,19 +105,22 @@ restarts or is redeployed. Google's side must also be capped.
 
 ## 2. Fly.io (backend)
 
-What is configured (`agent/fly.toml`): **one** always-on machine, `shared-cpu-1x` with `512mb` memory,
-region `lhr` (London), `min_machines_running = 1`, `auto_stop_machines = "off"`.
+What is configured (`agent/fly.toml`): two process groups from one image, **one** always-on `web`
+machine and **one** `worker` machine, each `shared-cpu-1x` with `512mb` memory, region `lhr` (London),
+`min_machines_running = 1`, `auto_stop_machines = "off"`. The worker idles while `STORE=memory` but
+still runs (and is billed) once deployed.
 
 | Item | ESTIMATE / assumption |
 |---|---|
-| Machine | One small shared-CPU machine running all month (about 730 hours). **Check Fly.io's pricing page** for `shared-cpu-1x` 512 MB in `lhr`. |
+| Machines | Two small shared-CPU machines (web + worker) running all month (about 730 hours each). **Check Fly.io's pricing page** for `shared-cpu-1x` 512 MB in `lhr`. |
 | Outbound data | Small: JSON replies of a few KB per message. Check the included allowance and per-GB price. |
 | Certificates | One custom hostname (`api.<domain>`). Check whether certificates are free on the plan. |
 | Volumes, databases | None used. |
 | Free allowance | Fly's free or trial allowances have changed over time; **check whether the IJOMS organisation gets any**. |
 
-Cost method: `machine price per hour x 730 + outbound GB x price per GB`. Expect a small fixed monthly
-amount. Do not run a second machine (it doubles this and breaks chats in Phase 1).
+Cost method: `machine price per hour x 730 x 2 machines + outbound GB x price per GB`. Expect a small
+fixed monthly amount. Do not run a second web machine (it adds a machine and, while `STORE=memory`,
+breaks chats).
 
 Set a **billing alert** or check the Fly dashboard's billing page monthly.
 
@@ -139,29 +142,68 @@ price, which can differ from the first year.** Turn on auto-renew.
 
 ---
 
-## Later phases (not active in Phase 1)
+## Phase 2/3 services (only when switched on)
 
-### Supabase (Phase 2)
+No prices below have been checked. Each line is a worksheet entry: fill in the figure from the
+provider's current pricing page, with the date you checked. Setup guides: SETUP_SUPABASE.md,
+SETUP_WHATSAPP.md, SETUP_PAYSTACK.md.
 
-Needed for chats that survive restarts, more than one machine, conversation and order history, and
-reminders (see DEPLOY.md). Supabase has a free tier with limits (and free projects may pause when
-idle); a paid plan is a monthly fee per organisation plus usage. **Check Supabase's pricing page**; a
-production client project should not rely on a pausing free project.
+### 5. Supabase (database)
 
-### Meta WhatsApp Business Platform (Phase 2/3)
+Needed for `STORE=postgres`: chats that survive restarts, WhatsApp, reminders and payments.
 
-Real WhatsApp chats are billed by Meta per message (or per conversation, depending on the pricing
-model in force), by message category (marketing, utility, authentication, service) and by the
-customer's country. Replies inside a customer-started service window have historically been cheaper
-or free; reorder reminders sent by the business are template messages and are charged. **Check
-Meta's current WhatsApp Business pricing for Nigeria.** If a provider (BSP) such as Twilio is used,
-add its own per-message fee on top. Each WhatsApp chat also costs Gemini tokens as in section 1.
+| Worksheet line | Value | Source |
+|---|---|---|
+| Plan chosen (free or paid), per organisation per month | ______ | **Check Supabase's current pricing.** A production client project should not rely on a free project that may pause when idle (check current pause rules). |
+| Included database size and egress; price above that | ______ | Supabase pricing page |
+| Compute size of the project (if billed separately) | ______ | Supabase pricing page |
+| Backups / point-in-time recovery on that plan (included or add-on) | ______ | Supabase backup docs |
+| IPv4 add-on, only if the direct connection cannot be reached from Fly (SETUP_SUPABASE.md Step 2) | ______ | Supabase docs; avoid if the session pooler works |
 
-### Paystack (Phase 3)
+Data per business is small (text rows, no images; message texts are not stored, only metadata).
 
-Paystack charges a percentage of each successful payment plus, above a threshold, a flat fee, with a
-cap per local transaction; international cards cost more. Transfers and payouts have their own fees.
-**Check paystack.com/pricing.** Method: `fee per order = min(amount x percent + flat fee, cap)`.
+### 6. Meta WhatsApp Business Platform
+
+Meta bills business-initiated template messages (and, depending on the pricing model in force,
+conversations) by **category** and by the **customer's country** (Nigeria). Replies inside a
+customer-started 24-hour window have been free or cheaper under recent models; **check Meta's current
+WhatsApp pricing page and rate card for Nigeria** before quoting. If a provider (BSP) is ever used
+instead of the Cloud API directly, add its fee.
+
+| Worksheet line | Count per month (estimate) | Price each (check Meta) | Total |
+|---|---|---|---|
+| Customer-started chats answered inside the 24 h window (service) | ______ | ______ | ______ |
+| `payment_link` templates sent outside the window (utility, to confirm) | ______ | ______ | ______ |
+| `order_paid` templates sent outside the window (utility, to confirm) | ______ | ______ | ______ |
+| `followup_enquiry` + `followup_unfinished_order` (marketing, to confirm) | ______ | ______ | ______ |
+| `reorder_reminder` (marketing, to confirm) | ______ | ______ | ______ |
+| Handover and payment notices to the business's own contact (free text, inside its window) | ______ | ______ | ______ |
+
+How the code limits the count: follow-ups at most `max_followups` (default 1) per customer between
+their messages, reorder reminders only with explicit consent, nothing during quiet hours, nothing to
+opted-out customers. The categories are this project's guess until Meta approves each template (Meta
+may re-categorise). Every WhatsApp turn also costs Gemini tokens as in section 1, counted against the
+per-business and global daily caps.
+
+### 7. Paystack (payments)
+
+Paystack takes a fee from each successful payment; there is no monthly fee for the standard account
+(check). Local cards, international cards, transfers and payouts are priced differently, and local
+fees have had a flat part above a threshold and a cap. **Check paystack.com/pricing for Nigeria.**
+
+| Worksheet line | Value |
+|---|---|
+| Percentage per local payment | ______ (check) |
+| Flat fee per local payment, and the amount above which it applies | ______ (check) |
+| Cap per local payment | ______ (check) |
+| International card percentage and flat fee | ______ (check) |
+| Who pays the fee (business absorbs it, or split with subaccounts) | ______ (agree with IJOMS / vendor) |
+| Subaccount split percentage per vendor (if used) | ______ |
+
+Method: `fee per order = min(amount x percent + flat fee (if above threshold), cap)`; monthly fees =
+sum over paid orders. `admin payments-status <id> --since <date>` gives the count and total of paid
+orders to plug in. Failed or expired payment links cost nothing (check). Refunds and disputes may have
+their own fees (check).
 
 ---
 
@@ -171,6 +213,10 @@ cap per local transaction; international cards cost more. Transfers and payouts 
 |---|---|---|
 | `fly.toml` | `DAILY_AI_CALL_CAP` (default 800), rate limits 20/min/IP and 12/min/session, `MAX_LLM_CALLS` 6 | developer, agreed with IJOMS |
 | Google Cloud | Budget with alerts; hard quota or spend limit if offered; key restricted to the Gemini API | IJOMS |
-| Fly.io | One machine only; billing alert or monthly check | IJOMS |
+| Fly.io | One web and one worker machine; billing alert or monthly check | IJOMS |
+| `channels.json` `limits` | Per-business `daily_ai_call_cap` and `rate_limit_per_min` (Phase 2/3) | developer, agreed with IJOMS |
+| Supabase | Plan limits and spend cap (if offered); usage checked monthly | IJOMS |
+| Meta WhatsApp | Payment method on the WhatsApp account; template categories; monthly invoice check | IJOMS |
+| Paystack | Fee settings and payouts checked against `admin payments-status` | IJOMS |
 | Cloudflare | Stay on the free plan unless a limit is hit | IJOMS |
 | Registrar | Auto-renew on | IJOMS |

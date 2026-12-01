@@ -94,6 +94,7 @@ function base(partial: Partial<ChatResponse> & Pick<ChatResponse, "reply">, sess
     safety_notice: null,
     simulated: true,
     meta: { turn, latency_ms: 600 + Math.round(Math.random() * 700) },
+    reminder_preview: null,
     ...partial,
   };
 }
@@ -191,6 +192,12 @@ export async function mockSendMessage(message: string, sessionId: string): Promi
         reply: "Done. Your sample order is confirmed. Remember this is only a demo.",
         stage: "order_confirmed_simulated",
         order: orderView("confirmed_simulated"),
+        reminder_preview: {
+          sku: SERUM.sku,
+          days: 60,
+          message:
+            "Hi Chidinma, it's Ada from Glow Demo Naturals. It's been about 9 weeks since your Clear Balance Serum, so you may be running low soon. Would you like to reorder? Just reply here whenever you're ready. Reply STOP any time to stop these messages.",
+        },
         quick_replies: ["Start again"],
       },
       sessionId,

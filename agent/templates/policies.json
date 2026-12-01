@@ -26,5 +26,7 @@
     "city not in delivery zones",
     "question the catalogue cannot answer after one attempt"
   ],
-  "reaction_script": "I am sorry your skin is reacting. Please stop using the product, rinse gently with water, and speak to a doctor or pharmacist, especially if there is swelling, burning or it is spreading. I cannot give medical advice. I can pass your details to our team."
+  "reaction_script": "I am sorry your skin is reacting. Please stop using the product, rinse gently with water, and speak to a doctor or pharmacist, especially if there is swelling, burning or it is spreading. I cannot give medical advice. I can pass your details to our team.",
+  "consent_text": "[PLACEHOLDER] Would you like a reminder when it may be time to restock? Reply YES. You can reply STOP any time.",
+  "privacy_text": "[PLACEHOLDER] We use your number only to help with your order and, if you agree, to send restock reminders. Reply STOP any time and we will stop messaging you."
 }

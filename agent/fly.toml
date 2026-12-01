@@ -2,10 +2,15 @@
 # NOTHING here is secret. The Gemini key is set by a human, never committed:
 #     fly secrets set GOOGLE_API_KEY=...
 #
-# ONE MACHINE ONLY in Phase 1. Sessions, rate limits and the daily AI-call cap live in memory,
-# so a second machine would split conversations and double the cap. First deploy with
-#     fly deploy --ha=false
-# and never `fly scale count` above 1 until sessions move to Supabase (SupabaseSessionStore).
+# Two process groups from ONE image (see [processes] below): `web` (uvicorn: website chat and the
+# WhatsApp/Paystack webhooks) and `worker` (job queue and reminder scheduler; needs STORE=postgres,
+# idles on STORE=memory). Machines per group:
+#   * STORE=memory (the Phase 1 default): exactly ONE web machine. Sessions, rate limits and the daily
+#     AI-call cap live in that machine's memory, so a second one would split conversations and double
+#     the cap. Deploy with `fly deploy --ha=false`; never `fly scale count web=2`.
+#   * STORE=postgres: sessions and their locks live in Postgres, so web may run more than one machine
+#     (rate limits and the daily cap are still per machine); the worker group runs one or more
+#     machines (jobs are claimed with FOR UPDATE SKIP LOCKED, never twice).
 
 app = "ijoms-agent"            # placeholder: change to the app name created in the client's account
 
@@ -42,8 +47,37 @@ kill_timeout = "85s"          # > uvicorn graceful shutdown (75 s) > request bud
   DAILY_AI_CALL_CAP = "800"
   SESSION_TTL_S = "7200"
   MAX_SESSIONS = "5000"
+  # Phase 2/3 features, OFF until the client's Meta and Paystack accounts are approved and a
+  # business is switched to test (python -m ijoms_agent.admin set-mode). Each switch loads its
+  # package in BOTH process groups: ENABLE_WHATSAPP -> channels, ENABLE_PAYSTACK -> payments,
+  # ENABLE_REMINDERS -> reminders. They need STORE=postgres and DATABASE_URL (a Fly secret).
+  ENABLE_WHATSAPP = "false"
+  ENABLE_PAYSTACK = "false"
+  ENABLE_REMINDERS = "false"
+
+# Two process groups, ONE image (Phase 2/3 architecture section 3). Each group gets its own machines.
+#   web    = the HTTP API (same command as the Dockerfile CMD; Fly runs process commands without a
+#            shell, so the port is written out instead of ${PORT}).
+#   worker = job runner + scheduler (python -m ijoms_agent.worker). No HTTP service, no public port.
+#            With STORE=memory (Phase 1) it only idles and logs `worker_idle`: there is no shared queue.
+#            It does real work once STORE=postgres and DATABASE_URL (a Fly secret) are set.
+# Scale per group, e.g.  fly scale count web=1 worker=1
+# Keep web at ONE machine while STORE=memory (see the note at the top). With STORE=postgres, sessions
+# and their locks live in Postgres, so web may run more than one machine; the daily AI-call cap and
+# the rate limits are still per machine until they move to Postgres too.
+# Database migrations (STORE=postgres). OPTION, not enabled: Fly can run them before each release:
+#   [deploy]
+#     release_command = "python -m ijoms_agent.db migrate"
+# It needs DATABASE_URL as a Fly secret; migrations are idempotent and serialised by an advisory
+# lock. Until it is enabled, run the same command once by hand (fly ssh console) after a deploy
+# that adds a migrations/NNN_*.sql file.
+
+[processes]
+  web = "uvicorn ijoms_agent.service:app --host 0.0.0.0 --port 8080 --no-access-log --timeout-graceful-shutdown 75 --timeout-keep-alive 5"
+  worker = "python -m ijoms_agent.worker"
 
 [http_service]
+  processes = ["web"]          # only web machines receive HTTP traffic and health checks
   internal_port = 8080
   force_https = true
   # Always one machine awake: a sales chat should not wait for a cold start.
@@ -66,3 +100,4 @@ kill_timeout = "85s"          # > uvicorn graceful shutdown (75 s) > request bud
 [[vm]]
   size = "shared-cpu-1x"
   memory = "512mb"
+  processes = ["web", "worker"]  # same machine size for both groups

@@ -1,7 +1,7 @@
 -- 001_multi_business.sql
 -- IJOMS AI sales assistant: multi-business schema for Supabase (Postgres).
--- STATUS: written, NOT applied anywhere yet. Apply after the client creates the Supabase project.
--- Idempotent: safe to run more than once.
+-- Applied, in order with the later migrations, by `python -m ijoms_agent.db migrate` (needs
+-- DATABASE_URL; tracked in schema_migrations). Idempotent: safe to run more than once.
 --
 -- Isolation model: every table carries business_id. Row Level Security (RLS) is ENABLED on every
 -- table and NO policy is created for the anon or authenticated roles, so the public API keys can read

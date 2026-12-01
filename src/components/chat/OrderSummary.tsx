@@ -1,6 +1,7 @@
 "use client";
 
-import { formatNaira, type OrderView } from "@/lib/agentApi";
+import { formatNaira, type OrderView, type ReminderPreview as ReminderPreviewData } from "@/lib/agentApi";
+import ReminderPreview from "./ReminderPreview";
 
 const STATUS_LABEL: Record<OrderView["status"], string> = {
   collecting: "Collecting your details",
@@ -17,7 +18,13 @@ const FIELD_LABEL: Record<string, string> = {
   quantity: "quantity",
 };
 
-export default function OrderSummary({ order }: { order: OrderView }) {
+export default function OrderSummary({
+  order,
+  reminderPreview = null,
+}: {
+  order: OrderView;
+  reminderPreview?: ReminderPreviewData | null;
+}) {
   const confirmed = order.status === "confirmed_simulated";
   const { customer } = order;
   const details: Array<[string, string | null]> = [
@@ -117,6 +124,7 @@ export default function OrderSummary({ order }: { order: OrderView }) {
         Simulated: no order placed, no payment taken
       </p>
       <p className="px-4 py-2 text-center text-[11px] text-stone-500">{order.notice}</p>
+      {confirmed && reminderPreview && <ReminderPreview preview={reminderPreview} />}
     </section>
   );
 }

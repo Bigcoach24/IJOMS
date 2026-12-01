@@ -63,6 +63,13 @@ export interface HandoverView {
   simulated: boolean;
 }
 
+/** Website demo only: the reorder reminder that WOULD be sent `days` after the order. Nothing is sent. */
+export interface ReminderPreview {
+  sku: string;
+  days: number;
+  message: string;
+}
+
 export interface ChatResponse {
   session_id: string;
   reply: string;
@@ -74,6 +81,8 @@ export interface ChatResponse {
   safety_notice: string | null;
   simulated: boolean;
   meta: { turn: number; latency_ms: number };
+  /** Set on the simulated confirmation turn; show it as a labelled preview. */
+  reminder_preview: ReminderPreview | null;
 }
 
 export interface PublicBusiness {

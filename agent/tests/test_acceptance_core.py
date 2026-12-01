@@ -13,8 +13,12 @@ Test names start with test_atN_ so TEST_REPORT.md can map each acceptance test t
 
 from __future__ import annotations
 
+import asyncio
+import contextlib
 import re
 from pathlib import Path
+from types import SimpleNamespace
+from typing import Any
 
 import pytest
 
@@ -448,12 +452,46 @@ async def test_at10_transient_429_and_503_are_retried_transparently(h: Harness) 
     assert d["reply"] == "Hello! How can I help?"
 
 
+class _HangGate:
+    """Deterministic per-attempt timeout (no wall clock). The old test used a real 0.1 s budget, but
+    building the ADK agent/runner before the model is reached takes 30-80 ms on a quiet machine and
+    more under load: the attempt was sometimes cut BEFORE the fake model popped its Hang step, so a
+    step was left over and ``fake.remaining == 0`` failed. Here the engine's ``asyncio.wait_for`` is
+    replaced (in the engine module only) by one that cancels the attempt exactly when the model is
+    hanging, and then raises TimeoutError, as the real timeout does."""
+
+    def __init__(self) -> None:
+        self.hung = asyncio.Event()
+        self.timeouts = 0
+
+    def step(self, _req: Any) -> Hang:
+        self.hung.set()
+        return Hang(3600)  # cancelled by wait_for below, never slept out
+
+    async def wait_for(self, aw: Any, timeout: float | None) -> Any:
+        task = asyncio.ensure_future(aw)
+        gate = asyncio.ensure_future(self.hung.wait())
+        done, _ = await asyncio.wait({task, gate}, return_when=asyncio.FIRST_COMPLETED)
+        if task in done:
+            gate.cancel()
+            return task.result()
+        self.hung.clear()
+        task.cancel()
+        with contextlib.suppress(asyncio.CancelledError):
+            await task
+        self.timeouts += 1
+        raise TimeoutError
+
+
 @pytest.mark.anyio
-async def test_at10_slow_model_times_out_to_503(tmp_path: Path) -> None:
-    h = Harness.build(tmp_path, model_attempt_timeout_s=0.1, retry_attempts=2)
+async def test_at10_slow_model_times_out_to_503(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    gate = _HangGate()
+    monkeypatch.setattr(engine, "asyncio", SimpleNamespace(**{**vars(asyncio), "wait_for": gate.wait_for}))
+    h = Harness.build(tmp_path, retry_attempts=2)
     async with h.client() as c:
-        d, _ = await h.chat(c, "hi", Hang(3), Hang(3), status=503)
+        d, _ = await h.chat(c, "hi", gate.step, gate.step, status=503)
     assert d["error"]["code"] == "agent_unavailable"
+    assert gate.timeouts == 2  # both attempts timed out while the model hung (then retried, then 503)
 
 
 @pytest.mark.anyio

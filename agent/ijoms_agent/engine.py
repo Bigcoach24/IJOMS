@@ -8,6 +8,11 @@
 Flow: safety.precheck -> (short-circuit with fixed text, no model) OR build CONTEXT -> ADK agent
 (Gemini + tools, max LLM calls, per-attempt timeout, retry on 429/503/timeout) -> guard -> state update.
 
+Optional keyword seams (defaults keep Phase 1 behaviour exactly):
+    order_sink   where a confirmed order goes (order_sink.OrderSink; default SimulatedOrderSink)
+    mode         the business mode, demo | test | live (default demo); decides the confirmation
+                 wording and the order labels. test/live refuse the simulated sink.
+
 guard() does not trust the model:
   - a picked SKU must be one a tool returned in THIS turn; cards are built from the Product record
   - totals, delivery fees and order status are computed here from the catalogue
@@ -16,8 +21,8 @@ guard() does not trust the model:
   - handover bookkeeping is made consistent and the summary is built here
 
 The input ``state`` is never mutated: a failed turn leaves the caller's state exactly as it was.
-Errors from the model raise ``AgentUnavailable`` (with ``.reason`` and ``.meter``); nothing is
-swallowed.
+Errors from the model raise ``AgentUnavailable`` (with ``.reason`` and ``.meter``); so does a
+failing order sink (reason ``order_failed``). Nothing is swallowed.
 """
 
 from __future__ import annotations
@@ -42,11 +47,13 @@ from .catalogue import CatalogueRepo
 from .config import Settings, load_settings
 from .models import (
     Business,
+    BusinessMode,
     CustomerDetails,
     HandoverReason,
     HandoverView,
     OrderDraft,
     OrderLine,
+    OrderRecord,
     OrderView,
     Product,
     ProductCard,
@@ -54,6 +61,15 @@ from .models import (
     Stage,
     TurnMeter,
     TurnResult,
+)
+from .order_sink import (
+    SIMULATED_SINK,
+    OrderSink,
+    SimulatedOrderSink,
+    check_mode,
+    confirmation_reply,
+    demo_confirmation_reply,
+    order_notice,
 )
 from .prompts import build_context, build_message
 from .tools import Toolbox, missing_fields
@@ -81,17 +97,15 @@ NOT_CONFIRMED_REPLY = (
 
 
 def confirmed_reply(order_id: str) -> str:
-    return (
-        f"Thank you, all done! Your demo order {order_id} is recorded as a simulation only. "
-        "No real order was placed and no payment was taken."
-    )
+    """Demo-mode confirmation text (order_sink.confirmation_reply covers every mode)."""
+    return demo_confirmation_reply(order_id)
 
 
 class AgentUnavailable(Exception):
     """The model could not produce a usable answer. Map to ``agent_unavailable`` (HTTP 503).
 
     reason: upstream_rate_limited | upstream_unavailable | timeout | llm_call_limit |
-            bad_output | model_error
+            bad_output | model_error | order_failed
     meter:  what was spent before failing (count it against the daily cap).
     """
 
@@ -167,8 +181,10 @@ def settle_order(o: OrderDraft, turn: int) -> bool:
     return False
 
 
-def order_view(o: OrderDraft, repo: CatalogueRepo, business_id: str) -> OrderView:
-    """Every number here is computed by code from the catalogue and delivery zones."""
+def order_view(o: OrderDraft, repo: CatalogueRepo, business_id: str,
+               mode: BusinessMode = "demo") -> OrderView:
+    """Every number here is computed by code from the catalogue and delivery zones. In test/live the
+    view is not labelled simulated and carries that mode's notice."""
     lines: list[OrderLine] = []
     for it in o.items:
         p = repo.get_product(business_id, it.sku)
@@ -181,10 +197,12 @@ def order_view(o: OrderDraft, repo: CatalogueRepo, business_id: str) -> OrderVie
     if o.customer.city:
         zone = repo.delivery(business_id).zone_for(o.customer.city)
         fee = zone.fee_ngn if zone else None
+    demo = mode == "demo"
     return OrderView(
         status=o.status, items=lines, subtotal_ngn=subtotal, delivery_fee_ngn=fee,
         total_ngn=subtotal + (fee or 0), customer=CustomerDetails(**o.customer.model_dump()),
-        missing=missing_fields(o), simulated_order_id=o.simulated_order_id,
+        missing=missing_fields(o), simulated_order_id=o.simulated_order_id if demo else None,
+        simulated=demo, notice=order_notice(mode),
     )
 
 
@@ -273,13 +291,21 @@ async def run_turn(
     *,
     llm: Union[str, BaseLlm, None] = None,
     settings: Settings | None = None,
+    order_sink: OrderSink | None = None,
+    mode: BusinessMode = "demo",
 ) -> TurnResult:
     """Run one customer turn. Signature per ARCHITECTURE section 6; ``llm``/``settings`` are
-    optional test seams (default: ``settings.model_name`` and ``load_settings()``).
+    optional test seams (default: ``settings.model_name`` and ``load_settings()``); ``order_sink``
+    and ``mode`` are the Phase 2/3 seams (default: simulated orders, demo wording).
 
-    Raises ``ValueError`` for a programming error (state from another business, empty message)
-    and ``AgentUnavailable`` when the model fails after retries.
+    Raises ``ValueError`` for a programming error (state from another business, empty message,
+    unknown mode, test/live with the simulated sink) and ``AgentUnavailable`` when the model fails
+    after retries or the order sink fails.
     """
+    check_mode(mode)
+    sink: OrderSink = order_sink if order_sink is not None else SIMULATED_SINK
+    if mode != "demo" and isinstance(sink, SimulatedOrderSink):
+        raise ValueError("test and live modes need a real order sink (e.g. RepoOrderSink)")
     settings = settings or load_settings()
     started = time.monotonic()
     bid = business.business_id
@@ -295,7 +321,7 @@ async def run_turn(
     policies = repo.policies(bid)
     meter = TurnMeter()
 
-    pre = safety.precheck(message, policies, business.handover_contact_label, turn)
+    pre = safety.precheck(message, policies, business.handover_contact_label, turn, mode)
     if pre.secret_found:
         meter.violations.append("secret_in_customer_message")
 
@@ -313,7 +339,7 @@ async def run_turn(
         st.add_turn("assistant", pre.reply)
         result = TurnResult(
             reply=pre.reply, stage=stage_for(st.order), cards=[], quick_replies=[],
-            order=order_view(st.order, repo, bid) if st.order else None, handover=handover,
+            order=order_view(st.order, repo, bid, mode) if st.order else None, handover=handover,
             safety_notice=pre.notice, state=st, meter=meter,
         )
         _log(bid, turn, meter, started, short_circuit=pre.category)
@@ -336,7 +362,7 @@ async def run_turn(
         context = build_context(business, delivery, products, st, toolbox.order_for_model(), can_confirm)
         text = build_message(context, st, pre.redacted, settings.history_turns, settings.max_message_chars)
         agent = build_agent(business, policies, toolbox.as_list(), model, settings.max_output_tokens,
-                            settings.thinking_level)
+                            settings.thinking_level, mode=mode)
         try:
             # Each attempt has its own timeout; the service's request_timeout_s covers all of them.
             out = await asyncio.wait_for(
@@ -392,10 +418,22 @@ async def run_turn(
     skin = st.profile.skin_type or out.profile_updates.skin_type
     cards = [] if toolbox.confirmed_now else [card_for(toolbox.seen[s], skin) for s in picks]
 
+    # the confirmed order goes to the sink (simulated in demo, the orders repo in test/live)
+    record: OrderRecord | None = None
+    if toolbox.confirmed_now and st.order and st.order.simulated_order_id:
+        try:
+            record = await sink.create_order(business, st, st.order, mode)
+        except Exception as exc:  # noqa: BLE001 - classified and re-raised, never swallowed
+            meter.violations.append("order_sink_failed")
+            raise AgentUnavailable("order_failed", meter) from exc
+        st.order.order_id = record.order_id
+        if mode != "demo":
+            st.order.simulated_order_id = None
+
     # reply
     notice = pre.notice
-    if toolbox.confirmed_now and st.order and st.order.simulated_order_id:
-        reply = confirmed_reply(st.order.simulated_order_id)
+    if toolbox.confirmed_now and record is not None:
+        reply = confirmation_reply(record.order_id, mode)
     elif (out.order_action == "confirmed" or _CLAIMS_CONFIRMED.search(out.reply)) and not (
         st.order and st.order.status == "confirmed_simulated"
     ):
@@ -444,8 +482,8 @@ async def run_turn(
     st.add_turn("assistant", reply)
     result = TurnResult(
         reply=reply, stage=stage_for(st.order), cards=cards, quick_replies=quick[:4],
-        order=order_view(st.order, repo, bid) if st.order else None, handover=handover,
-        safety_notice=notice, state=st, meter=meter,
+        order=order_view(st.order, repo, bid, mode) if st.order else None, handover=handover,
+        safety_notice=notice, state=st, meter=meter, order_record=record,
     )
     _log(bid, turn, meter, started)
     return result

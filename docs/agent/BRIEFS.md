@@ -103,7 +103,8 @@ Own: `agent/ijoms_agent/{store,ratelimit,service,logging_setup}.py`, `agent/Dock
 Build:
 1. `store.py`: `InMemorySessionStore` with TTL (default 2 h), max sessions, lock per session, keyed by
    (business_id, session_id), plus a documented stub class `SupabaseSessionStore` that raises
-   NotImplementedError (the seam for later).
+   NotImplementedError (the seam for later). [Later note: the stub was removed; `PostgresSessionStore`
+   in `repos/sessions.py` with `STORE=postgres` replaced it. See SETUP_SUPABASE.md.]
 2. `ratelimit.py`: sliding-window per-IP and per-session, daily global AI cap, all in memory, thread-safe,
    configurable, with `Retry-After`.
 3. `service.py`: FastAPI app implementing section 4 exactly: validation, CORS allow-list, no docs

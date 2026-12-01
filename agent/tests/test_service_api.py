@@ -136,7 +136,7 @@ def two_biz_dir(tmp_path: Path) -> Path:
 # ------------------------------------------------------------------ contract (section 4)
 
 CHAT_KEYS = {"session_id", "reply", "stage", "cards", "quick_replies", "order", "handover",
-             "safety_notice", "simulated", "meta"}
+             "safety_notice", "simulated", "meta", "reminder_preview"}
 CARD_KEYS = {"sku", "name", "size", "price_ngn", "image", "blurb", "why_recommended", "usage"}
 ORDER_KEYS = {"status", "items", "subtotal_ngn", "delivery_fee_ngn", "total_ngn", "customer",
               "missing", "simulated_order_id", "simulated", "notice"}

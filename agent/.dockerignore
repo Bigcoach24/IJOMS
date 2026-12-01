@@ -8,7 +8,6 @@
 .venv
 tests
 evals
-migrations
 docs
 *.md
 fly.toml

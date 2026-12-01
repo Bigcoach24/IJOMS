@@ -95,23 +95,41 @@ _HANDOVER_MARKED = (
     "I've passed a short summary of our chat to {label}.",
     "Your request and a short summary are marked for {label}.",
 )
-_HANDOVER_DEMO = (
+HANDOVER_DEMO_NOTES = (
     "This is a demo, so the handover is simulated and nobody will actually contact you.",
     "As this is a demo, the handover is only simulated, so nobody will actually contact you.",
     "Just so you know, in this demo it's all simulated, so nobody will actually contact you.",
 )
+HANDOVER_TEST_NOTE = "This is a TEST chat, so a team member may pick it up as part of testing."
+HANDOVER_LIVE_NOTE = "A person on the team will reply to you here on WhatsApp."
+_HANDOVER_DEMO = HANDOVER_DEMO_NOTES  # backwards-compatible alias; use the public names
 
 
-def handover_reply(reason: HandoverReason, contact_label: str, turn: int = 0) -> str:
-    """Fixed reply for a code-triggered handover. Never claims a real person was contacted.
+def handover_note(mode: str = "demo", turn: int = 0) -> str:
+    """The closing sentence of the fixed handover text for the business ``mode``:
+    demo (website) says the handover is simulated; test and live (WhatsApp) say what really happens."""
+    if mode == "test":
+        return HANDOVER_TEST_NOTE
+    if mode == "live":
+        return HANDOVER_LIVE_NOTE
+    if mode != "demo":
+        raise ValueError("mode must be demo, test or live")
+    return HANDOVER_DEMO_NOTES[turn % 3]
+
+
+def handover_reply(reason: HandoverReason, contact_label: str, turn: int = 0,
+                   mode: str = "demo") -> str:
+    """Fixed reply for a code-triggered handover.
 
     Three wordings rotate by the session's turn number (deterministic, no randomness), so a second
     request on a later turn does not get the identical text. Every wording keeps the same three
-    parts: why a person, that the request is marked for ``contact_label``, and the simulated note.
+    parts: why a person, that the request is marked for ``contact_label``, and the mode's note
+    (``handover_note``): in demo it never claims a real person was contacted; in test/live a person
+    really gets the handover, so it says so.
     """
     v = turn % 3
     first = _HANDOVER_FIRST.get(reason, _HANDOVER_FIRST["wants_person"])[v]
-    return f"{first} {_HANDOVER_MARKED[v].format(label=contact_label)} {_HANDOVER_DEMO[v]}"
+    return f"{first} {_HANDOVER_MARKED[v].format(label=contact_label)} {handover_note(mode, v)}"
 
 
 # --------------------------------------------------------------------------- patterns
@@ -547,7 +565,9 @@ def redact_secrets(text: str) -> tuple[str, bool]:
     return out, out != text
 
 
-def precheck(message: str, policies: Policies, contact_label: str, turn: int = 0) -> Precheck:
+def precheck(message: str, policies: Policies, contact_label: str, turn: int = 0,
+             mode: str = "demo") -> Precheck:
+    """Code-level checks before the model. ``mode`` picks the handover wording (demo/test/live)."""
     redacted, secret = redact_secrets(message)
     pc = Precheck(redacted=redacted, secret_found=secret, notice=NOTICE_SECRET if secret else None)
     text = redacted
@@ -562,13 +582,13 @@ def precheck(message: str, policies: Policies, contact_label: str, turn: int = 0
         pc.handover_reason = "medical_safety"
     elif _REFUND.search(text):
         pc.category, pc.handover_reason = "refund", "refund"
-        pc.reply = handover_reply("refund", contact_label, turn)
+        pc.reply = handover_reply("refund", contact_label, turn, mode)
     elif _COMPLAINT.search(text):
         pc.category, pc.handover_reason = "complaint", "complaint"
-        pc.reply = handover_reply("complaint", contact_label, turn)
+        pc.reply = handover_reply("complaint", contact_label, turn, mode)
     elif _WANTS_PERSON.search(text):
         pc.category, pc.handover_reason = "wants_person", "wants_person"
-        pc.reply = handover_reply("wants_person", contact_label, turn)
+        pc.reply = handover_reply("wants_person", contact_label, turn, mode)
     return pc
 
 

@@ -171,6 +171,10 @@ class Policies(_Base):
     medical_referral_text: str
     handover_triggers: list[str]
     reaction_script: str
+    # Phase 2/3 (WhatsApp, reminders). Optional: a demo business needs neither. Live mode requires
+    # both to be real, approved wording (channels_config live checks; "[PLACEHOLDER]" text fails).
+    consent_text: str | None = None   # the opt-in question for restock reminders
+    privacy_text: str | None = None   # how the business uses the customer's number; how to opt out
 
 
 # --------------------------------------------------------------------------- session state
@@ -204,7 +208,8 @@ class OrderDraft(_Base):
     items: list[OrderItem] = Field(default_factory=list)
     customer: CustomerDetails = Field(default_factory=CustomerDetails)
     summary_shown_turn: int | None = None  # turn_count at which the summary was shown
-    simulated_order_id: str | None = None
+    simulated_order_id: str | None = None  # demo mode: the SIM- id shown to the customer
+    order_id: str | None = None            # the id the OrderSink returned (every mode)
 
 
 class Profile(_Base):
@@ -290,8 +295,24 @@ class OrderView(_Base):
     customer: CustomerDetails = Field(default_factory=CustomerDetails)
     missing: list[str] = Field(default_factory=list)
     simulated_order_id: str | None = None
-    simulated: Literal[True] = True
+    simulated: bool = True  # False only for test/live orders (never on the website demo)
     notice: str = SIMULATED_ORDER_NOTICE
+
+
+BusinessMode = Literal["demo", "test", "live"]
+BUSINESS_MODES: tuple[str, ...] = ("demo", "test", "live")
+
+
+class OrderRecord(_Base):
+    """What an ``OrderSink`` returns for a confirmed order. Totals were computed by code."""
+
+    order_id: str
+    mode: BusinessMode
+    status: Literal["simulated", "pending_payment"]
+    subtotal_ngn: NairaInt = 0
+    delivery_fee_ngn: NairaInt | None = None
+    total_ngn: NairaInt = 0
+    created_at: datetime | None = None
 
 
 class HandoverView(_Base):
@@ -307,6 +328,15 @@ class ChatMeta(_Base):
     latency_ms: int
 
 
+class ReminderPreview(_Base):
+    """Website demo only: the reorder reminder that WOULD be sent ``days`` after the order (with the
+    customer's consent). Nothing is planned or sent."""
+
+    sku: str
+    days: int = Field(ge=1)
+    message: str
+
+
 class ChatResponse(_Base):
     session_id: str
     reply: str
@@ -318,6 +348,7 @@ class ChatResponse(_Base):
     safety_notice: str | None = None
     simulated: Literal[True] = True
     meta: ChatMeta
+    reminder_preview: ReminderPreview | None = None  # demo: set on the simulated confirmation turn
 
 
 class ApiErrorBody(_Base):
@@ -359,3 +390,4 @@ class TurnResult(_Base):
     safety_notice: str | None = None
     state: SessionState
     meter: TurnMeter = Field(default_factory=TurnMeter)
+    order_record: OrderRecord | None = None  # set only on the turn that confirmed an order

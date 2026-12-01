@@ -1,0 +1,41 @@
+{
+  "mode": "test",
+  "whatsapp": {
+    "phone_number_id": "REPLACE_WITH_META_PHONE_NUMBER_ID",
+    "waba_id": "REPLACE_WITH_META_WABA_ID",
+    "display_phone": "+2348000000000",
+    "test_recipients": ["+2348000000001"],
+    "templates": {
+      "followup_enquiry": "followup_enquiry_v1",
+      "followup_unfinished_order": "followup_unfinished_order_v1",
+      "reorder_reminder": "reorder_reminder_v1",
+      "payment_link": "payment_link_v1",
+      "order_paid": "order_paid_v1",
+      "handover_alert": "handover_alert_v1",
+      "order_expired": "order_expired_v1"
+    },
+    "language_code": "en"
+  },
+  "paystack": {
+    "enabled": true,
+    "subaccount": null,
+    "callback_url": "https://example.com/payment/done"
+  },
+  "reminders": {
+    "followup_enquiry_after_h": 24,
+    "followup_order_after_h": 6,
+    "max_followups": 1,
+    "quiet_hours": ["21:00", "08:00"],
+    "timezone": "Africa/Lagos"
+  },
+  "handover": {
+    "whatsapp_notify_e164": "+2348000000002",
+    "email": null
+  },
+  "limits": {
+    "daily_ai_call_cap": 300,
+    "rate_limit_per_min": 30
+  },
+  "live_approved_by": null,
+  "live_approved_at": null
+}

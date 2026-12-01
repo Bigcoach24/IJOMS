@@ -13,6 +13,7 @@ from collections import deque
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import date, datetime, timezone
+from typing import Protocol
 
 
 @dataclass(frozen=True)
@@ -118,8 +119,22 @@ class DailyCap:
         return max(1, math.ceil(midnight - now.timestamp()))
 
 
+class BusinessLimits(Protocol):
+    """What ``channels_config.effective_limits`` returns (``EffectiveLimits``)."""
+
+    daily_ai_call_cap: int
+    rate_limit_per_min: int
+
+
 class Limits:
-    """Everything the service needs, built from Settings."""
+    """Everything the service needs, built from Settings.
+
+    Global: per-IP and per-session chat windows and the daily AI-call cap for the whole process.
+    Per business (when ``business_limits`` is given, e.g. ``channels_config.effective_limits``):
+    a per-minute window over ALL of that business's turns and its own daily AI-call cap, so one
+    busy vendor cannot starve the others. A business's limits are resolved once, on first use
+    (channels.json changes need a restart, like a mode change).
+    """
 
     def __init__(
         self,
@@ -128,7 +143,13 @@ class Limits:
         daily_ai_call_cap: int,
         clock: Callable[[], float] = time.monotonic,
         now: Callable[[], datetime] = lambda: datetime.now(timezone.utc),
+        business_limits: Callable[[str], BusinessLimits] | None = None,
     ) -> None:
+        self._clock = clock
+        self._now = now
+        self._business_limits = business_limits
+        self._per_business: dict[str, tuple[SlidingWindowLimiter, DailyCap]] = {}
+        self._biz_lock = threading.Lock()
         self.chat_ip = SlidingWindowLimiter(ip_per_min, 60.0, clock)
         self.chat_session = SlidingWindowLimiter(session_per_min, 60.0, clock)
         # Cheap endpoints (public profile, reset) get their own, looser per-IP bucket so a page
@@ -144,3 +165,41 @@ class Limits:
 
     def check_light(self, ip: str) -> Decision:
         return self.light_ip.hit(ip)
+
+    # ---- per business
+    def _business(self, business_id: str) -> tuple[SlidingWindowLimiter, DailyCap] | None:
+        if self._business_limits is None:
+            return None
+        with self._biz_lock:
+            entry = self._per_business.get(business_id)
+            if entry is None:
+                lim = self._business_limits(business_id)
+                entry = (SlidingWindowLimiter(lim.rate_limit_per_min, 60.0, self._clock),
+                         DailyCap(lim.daily_ai_call_cap, self._now))
+                self._per_business[business_id] = entry
+            return entry
+
+    def check_business(self, business_id: str) -> Decision:
+        """One turn of ``business_id`` against its per-minute limit (always allowed when no
+        per-business limits are configured)."""
+        entry = self._business(business_id)
+        return Decision(True) if entry is None else entry[0].hit(business_id)
+
+    def daily_for(self, business_id: str) -> DailyCap | None:
+        """The business's own daily AI-call cap, or None when not configured."""
+        entry = self._business(business_id)
+        return None if entry is None else entry[1]
+
+    def cap_reached(self, business_id: str) -> DailyCap | None:
+        """The cap that is exhausted (the global one first), or None when the turn may run."""
+        if self.daily.exhausted():
+            return self.daily
+        own = self.daily_for(business_id)
+        return own if own is not None and own.exhausted() else None
+
+    def add_ai_calls(self, business_id: str, n: int) -> None:
+        """Count a turn's model calls against the global and the business's cap."""
+        self.daily.add(n)
+        own = self.daily_for(business_id)
+        if own is not None:
+            own.add(n)

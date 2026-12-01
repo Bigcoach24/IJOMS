@@ -57,8 +57,10 @@ def build_agent(
     model: Union[str, BaseLlm],
     max_output_tokens: int,
     thinking_level: str = "default",
+    *,
+    mode: str = "demo",
 ) -> Agent:
-    instruction_text = build_instruction(business, policies)
+    instruction_text = build_instruction(business, policies, mode=mode)
     thinking = None
     if thinking_level and thinking_level != "default":
         # Gemini 3: a coarse level instead of a token budget. The model's own default thinks for

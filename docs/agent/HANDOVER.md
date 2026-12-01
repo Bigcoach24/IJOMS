@@ -15,10 +15,11 @@ holds the password and 2-factor device, and the bill goes to IJOMS.
 | 3 | Cloudflare account (DNS and website) | IJOMS | Invited member | [ ] |
 | 4 | Fly.io organisation and the `ijoms-agent` app | IJOMS | Invited member | [ ] |
 | 5 | Google Cloud project with billing, Gemini API key, budget alerts and spend limit | IJOMS | Invited only if needed; the key itself goes straight into Fly secrets | [ ] |
-| 6 | Supabase organisation and project (Phase 2, not yet) | IJOMS | Invited member | [ ] |
-| 7 | Meta Business / WhatsApp, Paystack (Phase 2/3, not yet) | IJOMS (verified business) | Invited member | [ ] |
-| 8 | 2-factor authentication on every IJOMS account above | IJOMS | | [ ] |
-| 9 | A written list of what spending limits were set (Google, Fly) and where | IJOMS | | [ ] |
+| 6 | Supabase organisation and project (database for Phase 2/3; plan and backups recorded below) | IJOMS | Invited organisation member | [ ] |
+| 7 | Meta Business portfolio (Business Verification done), the Meta developer app, the WhatsApp Business Account and each WhatsApp phone number | IJOMS | Added to the portfolio with limited access and to the app as developer; the System User token goes straight into Fly secrets | [ ] |
+| 8 | Paystack business account (activated for live payments), and any vendor subaccounts | IJOMS (or the vendor, for a vendor's own account) | Invited team member; secret keys go straight into Fly secrets | [ ] |
+| 9 | 2-factor authentication on every IJOMS account above | IJOMS | | [ ] |
+| 10 | A written list of what spending limits were set (Google, Fly, Supabase) and where | IJOMS | | [ ] |
 
 Rules that stay true forever:
 
@@ -26,8 +27,14 @@ Rules that stay true forever:
 - The Gemini key lives only in Google Cloud and in `fly secrets`. Never in git, chat, email, the
   website or `fly.toml`. If it ever leaks: create a new key in Google Cloud, `fly secrets set
   GOOGLE_API_KEY=<new>`, then delete the old key.
-- When a developer leaves: remove them from GitHub, Cloudflare, Fly.io and Google Cloud the same day,
-  and rotate the Gemini key if they ever had it in hand.
+- The same applies to the Phase 2/3 secrets (`DATABASE_URL`, `WHATSAPP_TOKEN__<ID>`,
+  `WHATSAPP_APP_SECRET`, `WHATSAPP_VERIFY_TOKEN`, `PAYSTACK_SECRET__<ID>`): they live only at the
+  provider and in `fly secrets`. If one leaks: create a new one at the provider (reset the database
+  password, generate a new System User token, regenerate the Paystack key), `fly secrets set` it, then
+  revoke the old one.
+- When a developer leaves: remove them from GitHub, Cloudflare, Fly.io, Google Cloud, Supabase, the
+  Meta business portfolio and app, and Paystack the same day, and rotate every secret they ever had in
+  hand.
 
 ## 2. What exists today (Phase 1)
 
@@ -37,9 +44,10 @@ Rules that stay true forever:
 | Website chat (`src/components/chat/`, `src/lib/agentApi.ts`) | Built. Shows live chat when `NEXT_PUBLIC_AGENT_API_URL` is set, mock chat when `NEXT_PUBLIC_AGENT_MOCK=1`, otherwise the old scripted demo. |
 | Brand data | PLACEHOLDER brand "Glow Demo Naturals" (`placeholder: true`). To be replaced with the client's data. |
 | Orders, payments, handover contact | SIMULATED. Nothing is sold, paid or sent to a person. |
-| Supabase | Schema written (`agent/migrations/001_multi_business.sql`), NOT applied. Not needed in Phase 1. |
-| WhatsApp, Instagram, reminders, Paystack, dashboard | Not built (Phase 2/3). |
-| Website hosting on Cloudflare | Route NOT yet confirmed (static export vs OpenNext adapter), see DEPLOY.md Part 2. |
+| Supabase / Postgres storage | Built (`STORE=postgres`, `PostgresSessionStore`, migrations 001 to 003, `python -m ijoms_agent.db migrate`). OFF by default (`STORE=memory`). Setup: SETUP_SUPABASE.md. |
+| WhatsApp, follow-ups and reminders, Paystack, multi-vendor admin CLI | Built and tested offline, behind `ENABLE_WHATSAPP`, `ENABLE_REMINDERS`, `ENABLE_PAYSTACK` (all off) and per-business `demo`/`test`/`live` modes. Setup: SETUP_WHATSAPP.md, SETUP_PAYSTACK.md, GO_LIVE_CHECKLIST.md. |
+| Instagram, vendor dashboard | Not built. |
+| Website hosting on Cloudflare | Static export on Cloudflare Pages, see DEPLOY.md Part 2. |
 
 Known limits of Phase 1 to tell the client:
 
@@ -74,6 +82,13 @@ In order. Each step says who.
 12. **Developer** records in this file: app name, hostnames, the date of the first deploy, the release
     image that is known good, and the spending limits that were set.
 
+### Going further: WhatsApp and payments
+
+Follow [GO_LIVE_CHECKLIST.md](GO_LIVE_CHECKLIST.md) from the top. It needs, from **IJOMS**: the
+Supabase project (and plan), Meta Business Verification documents, a dedicated phone number that is not
+on the WhatsApp app, approved message templates, Paystack activation documents, the business's own
+consent and privacy wording, and the full name of the person who approves going live.
+
 ## 4. Waiting on the client
 
 From ARCHITECTURE.md section 12. None of these blocks a deploy of the placeholder demo.
@@ -102,3 +117,10 @@ Swapping these in is a data change: DEPLOY.md, "Swap the placeholder brand".
 | Google spend limit / budget set (amount, where) | |
 | First production deploy (date, release image) | |
 | Last known good release image | |
+| Supabase project (name, region, plan) | |
+| Supabase backups (what the plan includes; where own `pg_dump` copies are kept) | |
+| Meta app name and WABA ID | |
+| WhatsApp number(s) per business (display number only) | |
+| Approved template names and language code | |
+| Paystack account(s), subaccount codes if used | |
+| Per business: mode, date set to test, date set to live, approved by | |

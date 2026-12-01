@@ -26,7 +26,7 @@ Browser (static Next.js site, Cloudflare Pages)
    v
 Agent service (Python, FastAPI) on Fly.io   <- holds the Gemini key
    |-- rate limit + daily cap + validation + logging
-   |-- SessionStore (conversation memory + order draft)     [in-memory now, Supabase later]
+   |-- SessionStore (conversation memory + order draft)     [in-memory; Postgres/Supabase with STORE=postgres]
    |-- CatalogueRepo (business, products, FAQs, delivery)   [JSON files now, Supabase later]
    |-- engine.run_turn(): safety precheck -> ADK agent (Gemini, tools) -> guard -> response
 ```
@@ -56,7 +56,7 @@ agent/                         Python backend (new)
     prompts.py, tools.py, agent.py, engine.py, safety.py   CORE
     testing/fake_llm.py        CORE        deterministic fake model for offline tests
   data/businesses/demo/        FOUNDATION  sample brand (placeholder, replaced by client data)
-  migrations/001_multi_business.sql   FOUNDATION  Supabase schema, NOT applied yet
+  migrations/001_multi_business.sql   FOUNDATION  Supabase schema (applied with `python -m ijoms_agent.db migrate`, see SETUP_SUPABASE.md)
   tests/                       each owner writes tests for their own modules
   evals/                       QA          acceptance + red-team cases and runner
   Dockerfile, fly.toml, .env.example, requirements.txt, README.md, docs/   SERVICE / DOCS

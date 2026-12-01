@@ -49,7 +49,7 @@ agent/
     config.py          every setting (read from environment variables)
     models.py          pydantic models: catalogue records, session state, API contract
     catalogue.py       JsonCatalogueRepo: reads data/businesses/<business_id>/*.json, validates at startup
-    store.py           InMemorySessionStore (+ SupabaseSessionStore stub for later)
+    store.py           SessionStore protocol + InMemorySessionStore (Postgres: repos/sessions.py)
     ratelimit.py       sliding-window rate limits and the daily AI-call cap (in memory)
     service.py         FastAPI app: routes, CORS, error envelope, request ids, redacted logs
     logging_setup.py   JSON logs on stdout, never message text or personal data
@@ -60,8 +60,15 @@ agent/
                        confirm_simulated_order
     safety.py          deterministic pre- and post-checks, fixed notice texts
     testing/fake_llm.py   scripted fake model for offline tests
+    order_sink.py      OrderSink seam: SimulatedOrderSink (demo) / RepoOrderSink (orders repo);
+                       confirmation wording per mode (demo / test / live)
+    events.py          on_turn_complete listeners, emitted by the caller after each saved turn
+    plugins.py         ENABLE_* gated plugin routers (web) and register(worker) modules
+    webhooks.py        raw request body + constant-time HMAC check for provider webhooks
+    channels/ payments/ reminders/   Phase 2/3 plugin packages (empty until built)
+    channels_config.py, admin.py, db.py, repos/, worker.py   Phase 2/3 storage, config, CLI, jobs
   data/businesses/demo/   business.json, products.json, faqs.json, delivery.json, policies.json
-  migrations/001_multi_business.sql   Supabase schema, written but NOT applied (Phase 2)
+  migrations/NNN_*.sql   Postgres schema, applied in order by `python -m ijoms_agent.db migrate`
   tests/               offline tests (no network, no key); test_core_live.py is skipped without a key
   Dockerfile, fly.toml, .env.example, requirements.txt
 ```
@@ -134,6 +141,35 @@ non-secret values live in `fly.toml` under `[env]`; secrets are set with `fly se
 | `SESSION_TTL_S` | `7200` | A chat is forgotten after this many seconds without a message. |
 | `MAX_SESSIONS` | `5000` | Most chats kept in memory; the least recently used is dropped first. |
 | `ENABLE_DOCS` | `true` outside production | `/docs` and `/openapi.json`. Always off in production. |
+| `STORE` | `memory` | Where sessions (and, from Phase 2, customers, orders and jobs) live: `memory` (Phase 1: one machine, lost on restart) or `postgres`. Any other value refuses to start. |
+| `DATABASE_URL` | empty | **Secret.** Postgres URL, needed when `STORE=postgres`. Use a direct or session-mode connection (Supabase port 5432, not the 6543 transaction pooler). Apply migrations once with `python -m ijoms_agent.db migrate`. |
+| `DB_POOL_MIN` | `1` | Postgres connections kept open per process. |
+| `DB_POOL_MAX` | `10` | Most Postgres connections per process. A chat turn holds one for its session lock. |
+| `WORKER_POLL_INTERVAL_S` | `1` | Worker: seconds between queue polls when idle. |
+| `WORKER_CONCURRENCY` | `4` | Worker: jobs run at the same time. |
+| `WORKER_JOB_TIMEOUT_S` | `60` | Worker: time limit per job; a slower job fails and is retried. |
+| `WORKER_LEASE_S` | `120` | Worker: how long a claimed job stays reserved (must exceed the job timeout). A worker that dies mid-job releases it after this. |
+| `WORKER_MAX_ATTEMPTS` | `5` | Worker: tries per job before it is marked `dead`. |
+| `WORKER_BACKOFF_BASE_S` | `30` | Worker: wait before the first retry; doubles each retry. |
+| `WORKER_BACKOFF_MAX_S` | `3600` | Worker: longest wait between retries. |
+| `WORKER_SCHEDULER_INTERVAL_S` | `60` | Worker: seconds between scheduler runs (follow-ups, reminders). |
+| `JOB_PAYLOAD_RETENTION_DAYS` | `7` | Worker housekeeping: done/dead job payloads older than this are reduced to ids (no phone, name or text; text and name are already dropped when a job completes). `0` turns it off. |
+| `ENABLE_WHATSAPP` | `false` | Phase 2: loads the `ijoms_agent.channels` plugins (web routers and worker `register`). |
+| `ENABLE_PAYSTACK` | `false` | Phase 3: loads the `ijoms_agent.payments` plugins. |
+| `ENABLE_REMINDERS` | `false` | Phase 2: loads the `ijoms_agent.reminders` plugins (turn listeners, scheduler). |
+| `BUSINESS_RATE_LIMIT_PER_MIN` | `60` | Turns per minute per business (all channels), unless the business's `channels.json` `limits` sets its own. Its daily AI-call cap defaults to `DAILY_AI_CALL_CAP`. |
+| `PAYSTACK_BASE_URL` | `https://api.paystack.co` | Paystack API base URL (no trailing slash). Keep the default in production; only a local mock server or tests change it. |
+| `PAYSTACK_TIMEOUT_S` | `10` | Paystack: seconds per HTTP attempt. |
+| `PAYSTACK_MAX_ATTEMPTS` | `3` | Paystack: tries per call; 429, 5xx and network errors are retried. |
+| `PAYSTACK_BACKOFF_S` | `0.5` | Paystack: wait before the first retry; doubles each retry. |
+| `PAYMENT_LINK_TTL_H` | `24` | An unpaid `pending_payment` order expires after this many hours (the customer gets a short note). |
+| `PAYSTACK_EMAIL_DOMAIN` | empty | FALLBACK domain of the placeholder email Paystack requires (`order-<id>@<domain>`): the host of the business's `paystack.callback_url` is used first; this only applies when a business has no callback_url. Keys: `PAYSTACK_SECRET__<ID>`. |
+| `WHATSAPP_GRAPH_VERSION` | `v23.0` | WhatsApp: the Meta Graph API version, pinned. Change only after testing. |
+| `WHATSAPP_GRAPH_BASE_URL` | `https://graph.facebook.com` | WhatsApp: Graph API origin (tests point it elsewhere). |
+| `WHATSAPP_SEND_TIMEOUT_S` | `10` | WhatsApp: seconds per send attempt. |
+| `WHATSAPP_SEND_ATTEMPTS` | `3` | WhatsApp: tries per message; 429, 5xx and network errors are retried. |
+| `WHATSAPP_RETRY_BASE_S` | `1` | WhatsApp: wait before the first retry; doubles each retry (Meta's Retry-After wins, max 30 s). |
+| `WHATSAPP_MEDIA_BASE_URL` | empty | WhatsApp: public https origin for relative product image paths. Only JPEG/PNG images are sent as pictures; others become text cards. Secrets: `WHATSAPP_TOKEN__<ID>`, `WHATSAPP_APP_SECRET`, `WHATSAPP_VERIFY_TOKEN`. |
 
 Note on `TRUSTED_PROXY`: the default `none` is safe anywhere (it trusts no header); `fly.toml` sets
 `fly` for production. An unknown value falls back to `none`. Do not use `cloudflare` unless the API hostname is

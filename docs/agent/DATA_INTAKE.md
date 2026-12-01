@@ -78,3 +78,52 @@ no image, or `business_id` in a JSON file differing from `--business-id` (the fl
   Read the benefits and answers yourself before going live.
 - An empty `ingredients` cell means "unknown" (null), never an empty list.
 - `usage`, questions, greeting and policy texts are validated for shape but not claim-checked.
+
+## Onboarding a vendor end to end (admin CLI)
+
+`python -m ijoms_agent.admin` (run from `agent/` with the venv) takes a vendor from filled-in templates
+to live. The provider steps behind it are in the setup guides: [SETUP_SUPABASE.md](SETUP_SUPABASE.md)
+(database), [SETUP_WHATSAPP.md](SETUP_WHATSAPP.md) (Meta, number, templates, `channels.json` fields),
+[SETUP_PAYSTACK.md](SETUP_PAYSTACK.md) (keys, webhook, subaccounts); the whole ordered path with checks
+and rollback is [GO_LIVE_CHECKLIST.md](GO_LIVE_CHECKLIST.md). Every command accepts `--data-dir` (default: the `DATA_DIR` setting). Modes are the safety
+switch from ARCHITECTURE_PHASE2_3.md section 2: `demo` (website only, simulated), `test` (Meta test
+number, allow-listed testers, Paystack `sk_test_` key) and `live` (real customers and money).
+
+1. **Import the catalogue and create the channel file.**
+   `admin add-business --source <client folder> --business-id glow-ng [--images <photos>] [--check]`
+   runs the importer above (same checks, same error list) and then writes
+   `data/businesses/glow-ng/channels.json` in `demo` mode with every field empty. Re-importing with
+   `--force` keeps an existing `channels.json`.
+2. **Fill in `channels.json`.** Copy values from `agent/templates/channels.json` (an example in test
+   mode): Meta `phone_number_id` and `waba_id`, the approved template names for all five kinds,
+   tester numbers in `test_recipients`, the handover contact, Paystack callback URL and, optionally,
+   `limits` (`daily_ai_call_cap`, `rate_limit_per_min`; omitted = the global defaults
+   `DAILY_AI_CALL_CAP` and `BUSINESS_RATE_LIMIT_PER_MIN`, default 60). No secrets go in this file.
+3. **Set the secrets** as Fly secrets (never in files). The id is written in capitals with `-` as
+   `_`: `WHATSAPP_TOKEN__GLOW_NG`, `PAYSTACK_SECRET__GLOW_NG` (or the shared `PAYSTACK_SECRET` when
+   `paystack.subaccount` is set), plus the shared `WHATSAPP_APP_SECRET` and `WHATSAPP_VERIFY_TOKEN`.
+   Validate where those secrets are visible (for example `fly ssh console`), or the secret checks fail.
+4. **Check readiness.** `admin validate glow-ng [--for test|live]` prints every check as PASS/FAIL
+   with a plain-English fix; exit code 0 means ready. Checks: channels.json valid, Paystack key kind
+   (`sk_test_` for test, `sk_live_` for live; skipped when Paystack is disabled), WhatsApp token, app
+   secret and verify token set, `phone_number_id` set and not used by another business, secret names
+   not shared with another id, all five templates named, handover contact set; for test: at least
+   one `test_recipients` number; for live: `consent_text` and `privacy_text` in `policies.json` and
+   the live approval. The demo data and `agent/templates/policies.json` ship placeholder wording that
+   starts with `[PLACEHOLDER]`; the live check fails until the business's own approved text replaces it.
+5. **Go to test.** `admin set-mode glow-ng test`. Refused if the Paystack key is a live key; other
+   failing checks are printed as a warning. `set-mode` rewrites `channels.json`, which is baked into the
+   image: commit the file and `fly deploy` so every machine gets it.
+6. **Go live.** `admin set-mode glow-ng live --approved-by "Full Name"`. Refused unless every live
+   check passes; records the approver and the UTC time in `channels.json`. Because it needs the live
+   secrets (only on Fly) and its file change must end up in git, follow the exact order in
+   GO_LIVE_CHECKLIST.md step 14, then commit and deploy.
+   At startup a business in live with an `sk_test_` key, or in test with an `sk_live_` key, or in
+   live without every check passing, is refused. Setting any other mode clears the approval.
+7. **Operate.** `admin list` (id, brand, mode, readiness),
+   `admin export-orders glow-ng --since 2026-11-01 [--out orders.csv]` (CSV for the vendor),
+   `admin optout glow-ng 08031234567` (stop reminders and marketing) and
+   `admin delete-customer glow-ng 08031234567 --yes` (removes personal data, keeps anonymised order
+   totals; without `--yes` it only explains) and `admin payments-status glow-ng [--since YYYY-MM-DD]`
+   (pending, paid and expired counts and naira totals). These four need the database (`STORE=postgres`
+   and `DATABASE_URL`, so run them on Fly); phone numbers are printed masked and never logged.

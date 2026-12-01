@@ -66,6 +66,7 @@ Every key is always present.
 | `safety_notice` | string \| null | Short fixed text when a safety rule applied; show it calmly next to the reply |
 | `simulated` | `true` | Always true in Phase 1 |
 | `meta` | `{turn, latency_ms}` | Turn number in this chat and server time in ms |
+| `reminder_preview` | ReminderPreview \| null | Website demo only: set on the turn a simulated order is confirmed, else `null`. A preview of the reorder reminder a real shop could send; nothing is sent |
 
 ProductCard:
 
@@ -94,6 +95,14 @@ OrderView:
 | `simulated_order_id` | string \| null | `SIM-` plus 6 characters, only when confirmed |
 | `simulated` | `true` | |
 | `notice` | string | Always `"This is a demo. No order was placed and no payment was taken."` Always show it. |
+
+ReminderPreview:
+
+| Key | Type | Notes |
+|---|---|---|
+| `sku` | string | The first item in the order with a reorder interval |
+| `days` | integer | That product's `reorder_interval_days`: show "In about {days} days we'd send:" |
+| `message` | string | The plain-text reminder, e.g. `"Hi Chioma, it's Ada from Glow Demo Naturals. It's been about 9 weeks since your Clear Balance Niacinamide Serum, so you may be running low soon. ..."`. Always label it as a preview: in the demo nothing is planned or sent |
 
 HandoverView:
 

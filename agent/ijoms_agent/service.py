@@ -6,7 +6,15 @@
 Order of checks on POST /v1/chat: validation (400/413) -> per-IP and per-session rate limits (429 +
 Retry-After) -> business exists (404) -> daily AI-call cap (503) -> session lock -> engine (400 on
 ValueError, 503 on any other engine failure, details never leaked) -> save state -> response.
-The daily cap counts the engine's real model calls (its meter), not requests.
+The daily cap counts the engine's real model calls (its meter), not requests. Per-business limits
+(channels.json ``limits``, else DAILY_AI_CALL_CAP and BUSINESS_RATE_LIMIT_PER_MIN) apply after the
+business is known: 429 for the per-minute window, 503 daily_cap_reached for its own cap. After the
+turn is saved, ``events.emit_turn_complete`` runs the turn listeners (none by default).
+
+Startup refuses (raises) when the catalogue is invalid or when any business may not start in its
+channels.json mode (``channels_config.assert_all_startable``: e.g. live with a test key).
+Plugin routers (``plugins.include_routers``) are added for the features switched on by
+ENABLE_WHATSAPP / ENABLE_PAYSTACK / ENABLE_REMINDERS (all off by default).
 
 The engine is reached only through ``get_engine()``; the real ``ijoms_agent.engine`` module is
 imported lazily on first use so this service (and its tests) work while the engine is a fake.
@@ -33,7 +41,7 @@ from starlette.datastructures import MutableHeaders
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
-from . import __version__
+from . import __version__, channels_config, events, plugins
 from .catalogue import CatalogueRepo, JsonCatalogueRepo
 from .config import Settings, load_settings
 from .logging_setup import get_logger, log_event, session_ref, setup_logging
@@ -52,11 +60,18 @@ from .models import (
     chat_request_model,
 )
 from .ratelimit import Decision, Limits
-from .store import InMemorySessionStore, SessionStore
+from .store import SessionStore
+from .webhooks import WEBHOOK_MAX_BODY_BYTES, WEBHOOK_PATH_PREFIXES, WebhookRejected
 
 logger = get_logger("ijoms_agent.service")
 
 MAX_BODY_BYTES = 16 * 1024  # a valid chat body is < 4 KB; refuse anything far bigger unread
+
+
+def body_limit(path: str) -> int:
+    """Provider webhooks (plugin routers under /v1/channels/ and /v1/payments/) may batch events,
+    so they get a larger cap; everything else keeps the chat cap."""
+    return WEBHOOK_MAX_BODY_BYTES if path.startswith(WEBHOOK_PATH_PREFIXES) else MAX_BODY_BYTES
 _REQUEST_ID_RE = re.compile(r"^[A-Za-z0-9._-]{8,64}$")
 
 FRIENDLY: dict[str, str] = {
@@ -164,6 +179,20 @@ def _redact_path(path: str) -> str:
     return path if len(path) <= 80 else path[:80]
 
 
+def _reminder_preview(business: Business, repo: CatalogueRepo, result: TurnResult) -> Any:
+    """Demo confirmation turn only: the labelled reorder-reminder preview. Never breaks a turn."""
+    rec = result.order_record
+    if rec is None or rec.mode != "demo" or result.stage != "order_confirmed_simulated":
+        return None
+    try:
+        from .reminders.preview import build_preview  # noqa: PLC0415  (pure; plans and sends nothing)
+
+        return build_preview(business, repo, result)
+    except Exception as exc:  # noqa: BLE001
+        log_event(logger, "reminder_preview_failed", logging.WARNING, exc_type=type(exc).__name__)
+        return None
+
+
 # --------------------------------------------------------------------------- middleware
 
 
@@ -197,18 +226,19 @@ class RequestContextMiddleware:
             await send(message)
 
         received = {"n": 0}
+        limit = body_limit(scope["path"])
 
         async def receive_wrapper() -> Message:
-            message = await receive()
+            message = await receive()  # passed through untouched: webhooks verify these exact bytes
             if message["type"] == "http.request":
                 received["n"] += len(message.get("body", b""))
-                if received["n"] > MAX_BODY_BYTES:
+                if received["n"] > limit:
                     raise _BodyTooLarge()
             return message
 
         try:
             length = headers.get("content-length", "")
-            if length.isdigit() and int(length) > MAX_BODY_BYTES:
+            if length.isdigit() and int(length) > limit:
                 raise _BodyTooLarge()
             await self.app(scope, receive_wrapper, send_wrapper)
         except _BodyTooLarge:
@@ -240,10 +270,18 @@ def create_app(
     limits: Limits | None = None,
     configure_logging: bool = True,
 ) -> FastAPI:
-    """Build the app. Refuses to start (raises CatalogueError) if catalogue data is invalid."""
+    """Build the app. Refuses to start (raises CatalogueError) if catalogue data is invalid, and
+    (raises channels_config.StartupRefused) if a business may not start in its configured mode."""
     settings = settings or load_settings()
     if configure_logging:
         setup_logging(settings.log_level)
+    try:
+        channels_config.assert_all_startable(settings.data_dir)
+    except channels_config.StartupRefused as exc:
+        log_event(logger, "startup_refused", logging.ERROR, reason="business_not_startable")
+        raise channels_config.StartupRefused(
+            f"The service refuses to start: {exc} (fix channels.json or the secrets, or set the "
+            "business back to demo with: python -m ijoms_agent.admin set-mode <id> demo)") from exc
     if repo is None:
         json_repo = JsonCatalogueRepo(settings.data_dir)
         json_repo.validate_all()
@@ -252,9 +290,17 @@ def create_app(
         validate = getattr(repo, "validate_all", None)
         if callable(validate):
             validate()
-    store = store or InMemorySessionStore(settings.session_ttl_s, settings.max_sessions)
-    limits = limits or Limits(settings.rate_limit_ip_per_min, settings.rate_limit_session_per_min,
-                              settings.daily_ai_call_cap)
+    db = None  # Postgres pool owner when STORE=postgres (opened in lifespan, closed after drain)
+    if store is None:
+        from .repos import session_store_from_settings  # noqa: PLC0415
+
+        store, db = session_store_from_settings(settings)
+    if limits is None:
+        def _business_limits(business_id: str) -> channels_config.EffectiveLimits:
+            return channels_config.effective_limits(business_id, settings, data_dir=settings.data_dir)
+
+        limits = Limits(settings.rate_limit_ip_per_min, settings.rate_limit_session_per_min,
+                        settings.daily_ai_call_cap, business_limits=_business_limits)
 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
@@ -264,7 +310,14 @@ def create_app(
         if not settings.has_api_key and engine is None:
             log_event(logger, "no_api_key", logging.WARNING,
                       note="GOOGLE_API_KEY is empty: chat will answer agent_unavailable")
-        yield
+        if db is not None:
+            await db.connect()
+        log_event(logger, "store_ready", store=type(store).__name__)
+        try:
+            yield
+        finally:
+            if db is not None:
+                await db.close()
         # uvicorn stops accepting connections and drains in-flight requests before this runs.
         log_event(logger, "shutdown", sessions=len(store) if hasattr(store, "__len__") else None)
 
@@ -299,6 +352,12 @@ def create_app(
     @app.exception_handler(ApiException)
     async def _api_exc(_: Request, exc: ApiException) -> JSONResponse:
         return error_response(exc.status, exc.code, exc.message, exc.headers)
+
+    @app.exception_handler(WebhookRejected)
+    async def _webhook_rejected(_: Request, exc: WebhookRejected) -> JSONResponse:
+        if exc.status == 413:
+            return error_response(413, "message_too_long", "That request is too large.")
+        return error_response(exc.status, "bad_request", "Not authorised.")
 
     @app.exception_handler(RequestValidationError)
     async def _validation(_: Request, exc: RequestValidationError) -> JSONResponse:
@@ -372,11 +431,19 @@ def create_app(
         if business is None:
             raise ApiException(404, "business_not_found")
 
-        if limits.daily.exhausted():
+        d = limits.check_business(bid)
+        if not d.allowed:
+            log_event(logger, "rate_limited", logging.WARNING, request_id=rid, business_id=bid,
+                      scope="business", retry_after_s=d.retry_after_s)
+            raise _limited(d)
+
+        cap = limits.cap_reached(bid)
+        if cap is not None:
             log_event(logger, "daily_cap_reached", logging.WARNING, request_id=rid,
-                      business_id=bid, used=limits.daily.used, cap=limits.daily.cap)
+                      business_id=bid, used=cap.used, cap=cap.cap,
+                      scope="global" if cap is limits.daily else "business")
             raise ApiException(503, "daily_cap_reached",
-                               headers={"Retry-After": str(limits.daily.seconds_until_reset())})
+                               headers={"Retry-After": str(cap.seconds_until_reset())})
 
         try:
             async with asyncio.timeout(settings.request_timeout_s):
@@ -395,14 +462,15 @@ def create_app(
                       session=session_ref(sid), exc_type=type(exc.__cause__).__name__)
             raise ApiException(400, "bad_request") from None
         except Exception as exc:  # noqa: BLE001 - AgentUnavailable, timeout, anything: same answer
-            limits.daily.add(_engine_llm_calls(exc))  # the model calls the failed turn really made
+            limits.add_ai_calls(bid, _engine_llm_calls(exc))  # model calls the failed turn made
             log_event(logger, "chat_failed", logging.WARNING, request_id=rid, business_id=bid,
                       session=session_ref(sid), exc_type=type(exc).__name__,
                       latency_ms=int((time.perf_counter() - started) * 1000))
             raise ApiException(503, "agent_unavailable") from None
 
         m = result.meter
-        limits.daily.add(m.llm_calls)
+        limits.add_ai_calls(bid, m.llm_calls)
+        await events.emit_turn_complete(business, result.state, result)  # after the save
         latency_ms = int((time.perf_counter() - started) * 1000)
         response = ChatResponse(
             session_id=sid,
@@ -414,6 +482,7 @@ def create_app(
             handover=result.handover,
             safety_notice=result.safety_notice,
             meta=ChatMeta(turn=result.state.turn_count, latency_ms=latency_ms),
+            reminder_preview=_reminder_preview(business, repo, result),
         )
         log_event(logger, "chat_turn", request_id=rid, business_id=bid, session=session_ref(sid),
                   turn=result.state.turn_count, stage=result.stage, cards=len(result.cards),
@@ -433,6 +502,9 @@ def create_app(
         for p in sig.parameters.values()
     ])
     app.post("/v1/chat", response_model=ChatResponse)(chat)
+
+    # ---- feature plugins (WhatsApp, Paystack, reminders): only what the settings switch on
+    plugins.include_routers(app, settings)
 
     return app
 

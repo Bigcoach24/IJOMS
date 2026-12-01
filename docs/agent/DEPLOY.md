@@ -4,15 +4,18 @@ Written for a developer doing this for the first time. Read it all once before s
 
 ## The rules
 
-1. **Every account belongs to IJOMS (the client).** IJOMS creates the Google, Fly.io, Cloudflare and
-   (later) Supabase accounts with an IJOMS email, adds billing, and invites you as a team member.
+1. **Every account belongs to IJOMS (the client).** IJOMS creates the Google, Fly.io, Cloudflare and,
+   for WhatsApp and payments, the Supabase, Meta (WhatsApp) and Paystack accounts with an IJOMS email,
+   adds billing, and invites you as a team member.
 2. **Never share or ask for passwords.** You sign in with your own login after accepting the invite.
    If you leave the project, IJOMS removes you and nothing breaks.
-3. **Secrets never go in git, chat or email.** The Gemini key is typed by the key owner (or by you,
-   once, from the Google console) straight into `fly secrets set`. It is never in `fly.toml`, never in
-   a `NEXT_PUBLIC_*` variable and never in the website.
-4. **One backend machine.** Conversation memory, rate limits and the daily cap live in memory in
-   Phase 1. Two machines would split chats and double the cap.
+3. **Secrets never go in git, chat or email.** The Gemini key (and later the database URL, WhatsApp
+   tokens and Paystack keys) is typed by the key owner (or by you, once, from the provider's console)
+   straight into `fly secrets set`. Never in `fly.toml`, `channels.json`, a `NEXT_PUBLIC_*` variable or
+   the website.
+4. **One `web` machine.** Rate limits and the daily cap live in each machine's memory (and, while
+   `STORE=memory`, conversations too). Two web machines would split chats and double the cap. The
+   separate `worker` process group (Part 4) also runs one machine.
 
 ## What runs where
 
@@ -21,12 +24,16 @@ Customer's browser
    |  https://<client-domain>            static website (Next.js) on Cloudflare
    |  https://api.<client-domain>/v1/... CORS-checked JSON calls
    v
-Fly.io app (region lhr, London, ONE machine)   holds GOOGLE_API_KEY
-   |
+Fly.io app (region lhr, London)   holds GOOGLE_API_KEY and the other secrets
+   |-- process group "web"    ONE machine: the HTTP API (+ WhatsApp and Paystack webhooks when enabled)
+   |-- process group "worker" ONE machine: job queue + scheduler (idles while STORE=memory)
    v
 Google Gemini API (key and billing owned by IJOMS, spending cap set)
 
-Supabase: NOT used in Phase 1.
+Phase 2/3 only (Part 4, all switched off by default):
+  Supabase Postgres      <- STORE=postgres, DATABASE_URL (sessions, customers, orders, jobs)
+  Meta WhatsApp Cloud API -> https://api.<client-domain>/v1/channels/whatsapp/webhook
+  Paystack               -> https://api.<client-domain>/v1/payments/paystack/webhook
 ```
 
 ## What you need before starting
@@ -36,6 +43,7 @@ Supabase: NOT used in Phase 1.
 | Google AI (Gemini) API key in an IJOMS Google Cloud project, billing on, spending limit set | IJOMS | See COSTS.md for the caps |
 | Fly.io organisation owned by IJOMS, with a payment method; you invited as a member | IJOMS | |
 | Cloudflare account owned by IJOMS with the domain added; you invited as a member | IJOMS | |
+| Phase 2/3 only: Supabase, Meta Business + WhatsApp, Paystack accounts | IJOMS | See SETUP_SUPABASE.md, SETUP_WHATSAPP.md, SETUP_PAYSTACK.md |
 | The domain (registered to IJOMS) | IJOMS | |
 | `flyctl` installed on your computer | you | https://fly.io/docs/flyctl/install/ |
 | Git, Node.js and Python 3.14 | you | to build and test |
@@ -100,8 +108,8 @@ Tips:
   app, `fly secrets set` restarts the machine (open chats are lost).
 - `fly secrets list -a ijoms-agent` shows names and dates only, never values.
 
-`GOOGLE_API_KEY` is the only secret in Phase 1. Any other setting can also be overridden this way, but
-non-secret values belong in `fly.toml` so they are visible in git.
+`GOOGLE_API_KEY` is the only secret in Phase 1 (Phase 2/3 secrets: Part 4.5). Any other setting can
+also be overridden this way, but non-secret values belong in `fly.toml` so they are visible in git.
 
 ### 1.5 First deploy
 
@@ -109,21 +117,23 @@ non-secret values belong in `fly.toml` so they are visible in git.
 fly deploy --ha=false
 ```
 
-`--ha=false` creates exactly ONE machine (by default Fly creates two for high availability; that would
-split conversations). Fly builds the `Dockerfile` remotely, starts the machine in London and runs the
-`/health` check.
+`--ha=false` creates ONE machine per process group (by default Fly creates two for high availability;
+that would split conversations). `fly.toml` defines two groups from the same image: `web` (the API,
+health-checked) and `worker` (`python -m ijoms_agent.worker`, no public port). Fly builds the
+`Dockerfile` remotely and starts the machines in London. With `STORE=memory` the worker only idles and
+logs `worker_idle`; that is expected.
 
 Check it:
 
 ```powershell
-fly status -a ijoms-agent                  # one machine, state "started", checks passing
-fly machines list -a ijoms-agent           # must show exactly ONE machine
+fly status -a ijoms-agent                  # machines "started", web checks passing
+fly machines list -a ijoms-agent           # exactly ONE web and ONE worker machine
 curl.exe https://ijoms-agent.fly.dev/health
 curl.exe https://ijoms-agent.fly.dev/v1/businesses/demo/public
 ```
 
-If `fly machines list` ever shows two machines: `fly scale count 1 -a ijoms-agent`. Never scale above 1
-in Phase 1.
+If `fly machines list` shows more: `fly scale count web=1 worker=1 -a ijoms-agent`. Never run more
+than one web machine while `STORE=memory`.
 
 Later deploys are just `fly deploy` (Fly keeps the machine count).
 
@@ -286,6 +296,13 @@ Also in the Fly dashboard under the app's **Monitoring** tab. Lines are JSON. Lo
 | `chat_failed` | Turn failed (`exc_type` only): model down, timeout, bad output |
 | `rate_limited` / `daily_cap_reached` | Limits doing their job |
 | `unhandled_error` | A bug: note the `request_id` and report it |
+| `store_ready` | Which session store started (`InMemorySessionStore` or `PostgresSessionStore`) |
+| `worker_idle` / `worker_started` / `worker_refused` | Worker: no queue (STORE=memory) / running / refused (missing DB settings or a business that may not start) |
+| `job_done` / `job_retried` / `job_dead` | Worker: one job finished / will be retried / gave up |
+| `startup_refused` | A business's channels.json or keys do not allow its mode; the service does not start (GO_LIVE_CHECKLIST.md, rollback) |
+
+Phase 2/3 event names (WhatsApp, payments, reminders) are listed in GO_LIVE_CHECKLIST.md, Monitoring,
+and in each setup guide.
 
 Logs never contain what customers wrote. A customer can quote the `X-Request-ID` from a failed call to
 find the matching lines.
@@ -293,7 +310,9 @@ find the matching lines.
 ### Change a setting
 
 Edit `[env]` in `fly.toml` and run `fly deploy`. For a secret: `fly secrets set NAME=value`. Both
-restart the machine, which clears open chats and resets the in-memory daily counter. Prefer quiet hours.
+restart the machines, which resets the in-memory daily counter and, while `STORE=memory`, clears open
+chats. Prefer quiet hours. To change several secrets with one restart, put them in one
+`fly secrets set A=.. B=..` command, or stage them with `fly secrets set --stage ...` and then `fly deploy`.
 
 ### Change the model
 
@@ -333,7 +352,7 @@ secrets. Then fix the problem in git so the next normal deploy does not bring it
 fly apps restart ijoms-agent
 ```
 
-Clears all chats and the daily counter. Usually not needed.
+Resets the daily counter (and clears chats while `STORE=memory`). Usually not needed.
 
 ---
 
@@ -361,19 +380,76 @@ The demo brand lives in `agent/data/businesses/demo/`. Swapping it is a file cha
    sample data changed, ask the lead before editing tests.
 6. `fly deploy` (the data is baked into the image) and rebuild the website if images changed.
 
-## When Supabase becomes needed
+## Part 4: Phase 2/3 (database, worker, WhatsApp, Paystack)
 
-Not in Phase 1. The schema is written (`agent/migrations/001_multi_business.sql`) but not applied,
-and `SupabaseSessionStore` is a stub. Supabase becomes needed when any of these is wanted:
+Everything here is OFF until you switch it on, and every business stays in `demo` (website only) until
+someone runs `admin set-mode`. The full ordered path, with checks and rollback, is
+[GO_LIVE_CHECKLIST.md](GO_LIVE_CHECKLIST.md). The provider guides: [SETUP_SUPABASE.md](SETUP_SUPABASE.md),
+[SETUP_WHATSAPP.md](SETUP_WHATSAPP.md), [SETUP_PAYSTACK.md](SETUP_PAYSTACK.md).
 
-- chats that survive a deploy or restart, or more than one backend machine;
-- the client wants to see conversations, simulated orders or handovers (a dashboard or CRM);
-- reorder reminders and follow-ups (Phase 2);
-- several businesses edited without a redeploy.
+### 4.1 Database: STORE=postgres and migrate
 
-Then: IJOMS creates the Supabase project (London region suits the Fly app), the migration is applied
-from the Supabase SQL editor, the Supabase store and catalogue code are written and tested, and the
-service-role key is added with `fly secrets set` (server only, never in the website).
+1. Create the Supabase project and copy the DIRECT connection string (port 5432, never the 6543
+   transaction pooler: the code uses Postgres advisory locks, which a transaction pooler breaks).
+2. Apply the schema once (and again after any deploy that adds `agent/migrations/NNN_*.sql`):
+
+   ```powershell
+   fly secrets set DATABASE_URL="postgresql://...:5432/postgres" -a ijoms-agent
+   fly ssh console -a ijoms-agent -C "python -m ijoms_agent.db migrate"
+   ```
+
+   It prints the versions applied, or "nothing (up to date)". Safe to repeat. (`fly.toml` has a
+   commented `release_command` that would do this on every deploy; it is not enabled.)
+3. `fly secrets set STORE=postgres -a ijoms-agent`. Logs: `store_ready` shows `PostgresSessionStore`,
+   the worker logs `worker_started`. Chats now survive restarts.
+
+### 4.2 The worker process group
+
+`fly.toml [processes]`: `web` runs uvicorn, `worker` runs `python -m ijoms_agent.worker` (job queue with
+retries and back-off, plus a scheduler every `WORKER_SCHEDULER_INTERVAL_S` seconds for follow-ups and
+reminders). Same image, same secrets, same `[env]`. Only `web` gets HTTP traffic. Keep one of each:
+`fly scale count web=1 worker=1 -a ijoms-agent`. Worker tuning (`WORKER_*`) is in `agent/README.md`.
+With `STORE=memory` the worker idles; with `STORE=postgres` and no `DATABASE_URL` it refuses to start.
+
+### 4.3 Feature flags
+
+| Setting (`fly.toml [env]`) | Default | Switches on |
+|---|---|---|
+| `ENABLE_WHATSAPP` | `false` | WhatsApp webhook route (web) and inbound/outbound jobs (worker) |
+| `ENABLE_PAYSTACK` | `false` | Paystack webhook route (web) and payment-link jobs (worker) |
+| `ENABLE_REMINDERS` | `false` | Follow-up and reorder-reminder planning and the scheduler |
+
+All three need `STORE=postgres` to do anything useful (the web process and the worker share the queue
+through Postgres). A flag on with every business in `demo` sends nothing. Turning a flag off and
+deploying is the quickest feature-wide rollback.
+
+### 4.4 Per-business config and the safety switch
+
+Each business has `agent/data/businesses/<id>/channels.json` (no secrets; example in
+`agent/templates/channels.json`) with `mode` `demo` | `test` | `live`. Use the admin CLI
+(DATA_INTAKE.md): `validate <id> --for test|live` (run on Fly, where the secrets are) and
+`set-mode <id> test|live --approved-by NAME`. The service and the worker refuse to start if a business
+is in `live` with a test Paystack key, in `test` with a live key, or in `live` without every check
+passing. `channels.json` is baked into the image: commit every change and `fly deploy`.
+
+### 4.5 New secrets
+
+Set with `fly secrets set`; `<ID>` is the business id in capitals with `-` as `_`.
+
+| Name | One per | Value |
+|---|---|---|
+| `DATABASE_URL` | app | Supabase direct connection string (port 5432) |
+| `STORE` | app | `postgres` (not secret; kept with `DATABASE_URL`, see SETUP_SUPABASE.md) |
+| `WHATSAPP_TOKEN__<ID>` | business | Meta System User token (permanent, not the 24 h token) |
+| `WHATSAPP_APP_SECRET` | app (one Meta app) | Meta app secret (webhook signatures) |
+| `WHATSAPP_VERIFY_TOKEN` | app | A random string you generate (webhook handshake) |
+| `PAYSTACK_SECRET__<ID>` | business | `sk_test_...` in test mode, `sk_live_...` in live |
+| `PAYSTACK_SECRET` | app (optional) | Shared key, only for businesses using a Paystack `subaccount` |
+
+Non-secret Phase 2/3 settings for `fly.toml [env]`: `WHATSAPP_MEDIA_BASE_URL` (website origin, for
+product photos), `WHATSAPP_GRAPH_VERSION` (default `v23.0`), `PAYSTACK_EMAIL_DOMAIN` (only used when a
+business has no `callback_url`), `PAYMENT_LINK_TTL_H` (default 24), `BUSINESS_RATE_LIMIT_PER_MIN`
+(default 60), and the `WORKER_*` / `DB_POOL_*` tuning in `agent/.env.example`.
 
 ## Secrets and settings checklist
 
@@ -389,3 +465,10 @@ service-role key is added with `fly secrets set` (server only, never in the webs
 | `NEXT_PUBLIC_WEB3FORMS_ACCESS_KEY` | Cloudflare Pages env (Production) | no (public) | Web3Forms access key |
 | `NODE_VERSION` | Cloudflare Pages env (Production and Preview) | no | `24` |
 | `NEXT_PUBLIC_AGENT_MOCK` | Cloudflare Pages env (Preview only) | no | `1`; never in Production |
+| `DATABASE_URL` | `fly secrets set` | yes | Phase 2/3: Supabase direct URL, port 5432 |
+| `STORE` | `fly secrets set` | no | Phase 2/3: `postgres` (default `memory`) |
+| `ENABLE_WHATSAPP`, `ENABLE_PAYSTACK`, `ENABLE_REMINDERS` | `fly.toml` | no | `false` until GO_LIVE_CHECKLIST.md step 12 |
+| `WHATSAPP_TOKEN__<ID>`, `PAYSTACK_SECRET__<ID>` | `fly secrets set` | yes | one per business (Part 4.5) |
+| `WHATSAPP_APP_SECRET`, `WHATSAPP_VERIFY_TOKEN` | `fly secrets set` | yes | shared (Part 4.5) |
+| `PAYSTACK_SECRET` | `fly secrets set` | yes | optional, shared, subaccount businesses only |
+| `WHATSAPP_MEDIA_BASE_URL`, `PAYSTACK_EMAIL_DOMAIN`, `PAYMENT_LINK_TTL_H` | `fly.toml` | no | Part 4.5 |

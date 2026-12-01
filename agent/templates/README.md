@@ -70,6 +70,8 @@ disclaimer shown under the chat, the name of the team a customer is passed to
 | medical_referral_text | What the assistant says when someone asks a medical question. |
 | handover_triggers | When a person from your team should take over, for example a complaint or a refund. |
 | reaction_script | What the assistant says when a customer reports a skin reaction. |
+| consent_text | Optional for the website demo. The question asking customers if they want restock reminders on WhatsApp. Needed before going live: replace the `[PLACEHOLDER]` wording with your own. |
+| privacy_text | Optional for the website demo. How you use the customer's number and how to stop messages. Needed before going live: replace the `[PLACEHOLDER]` wording with your own. |
 
 ## Photos
 

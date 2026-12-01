@@ -1,5 +1,7 @@
 # IJOMS skincare assistant API. Build and deploy from this folder (agent/):
-#     fly deploy --ha=false        (see fly.toml: exactly ONE machine in Phase 1)
+#     fly deploy --ha=false
+# One image, two Fly process groups (fly.toml [processes]): `web` (uvicorn) and `worker`
+# (python -m ijoms_agent.worker). With STORE=memory keep exactly one web machine; see fly.toml.
 FROM python:3.14-slim
 
 WORKDIR /app
@@ -9,10 +11,12 @@ ENV PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1 PIP_NO_CACHE_DIR=1 PIP_DISABLE_
 COPY requirements.txt ./requirements.txt
 RUN pip install -r requirements.txt
 
-# Code and catalogue data only. .dockerignore keeps out .env (the key comes from Fly secrets),
-# the venv, tests, evals and migrations.
+# Code, catalogue data and the SQL migrations (for `python -m ijoms_agent.db migrate`, e.g. as a Fly
+# release command). .dockerignore keeps out .env (the key comes from Fly secrets), the venv, tests
+# and evals.
 COPY ijoms_agent ./ijoms_agent
 COPY data ./data
+COPY migrations ./migrations
 
 # Drop root: this container holds the Gemini key. Code stays root-owned (read-only to the app).
 RUN useradd --system --create-home --uid 10001 agent

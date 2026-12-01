@@ -234,7 +234,9 @@ export default function LiveChat({ mock }: { mock: boolean }) {
               )}
 
               {m.response?.safety_notice && <SafetyNotice text={m.response.safety_notice} />}
-              {m.response?.order && m.id === lastOrderId && <OrderSummary order={m.response.order} />}
+              {m.response?.order && m.id === lastOrderId && (
+                <OrderSummary order={m.response.order} reminderPreview={m.response.reminder_preview ?? null} />
+              )}
               {m.response?.handover && m.id === lastHandoverId && <HandoverBanner handover={m.response.handover} />}
             </div>
           ),

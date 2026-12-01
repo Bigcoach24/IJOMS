@@ -3,9 +3,10 @@
 The key is ALWAYS the pair, never the session id alone, so two businesses can never read each
 other's sessions even when a client reuses an id.
 
-``InMemorySessionStore`` is the Phase 1 store: one process, lost on restart, bounded by a TTL and
-a maximum number of sessions. That is why the Fly app must run exactly ONE machine (see fly.toml).
-``SupabaseSessionStore`` is the documented seam for later.
+``InMemorySessionStore`` is the Phase 1 store (STORE=memory): one process, lost on restart, bounded
+by a TTL and a maximum number of sessions, so the web app must then run exactly ONE machine (see
+fly.toml). ``repos.sessions.PostgresSessionStore`` (STORE=postgres) keeps sessions in Postgres and
+locks them across machines; ``repos.session_store_from_settings`` picks one.
 """
 
 from __future__ import annotations
@@ -77,6 +78,7 @@ class InMemorySessionStore:
         self._clock = clock
         self._data: OrderedDict[Key, tuple[SessionState, float]] = OrderedDict()
         self._locks = _SessionLocks()
+        self._customers: dict[Key, str] = {}  # (business, session) -> customer (channel sessions)
 
     # ---- protocol
     async def get(self, business_id: str, session_id: str) -> SessionState | None:
@@ -105,6 +107,20 @@ class InMemorySessionStore:
 
     async def delete(self, business_id: str, session_id: str) -> None:
         self._data.pop((business_id, session_id), None)
+        self._customers.pop((business_id, session_id), None)
+
+    async def link_customer(self, business_id: str, session_id: str, customer_id: str,
+                            channel: str) -> None:
+        """Ties a channel session to a customer (as PostgresSessionStore does)."""
+        self._customers[(business_id, session_id)] = customer_id
+
+    async def delete_for_customer(self, business_id: str, customer_id: str) -> int:
+        """Delete every session linked to this customer (NDPA erasure). Returns how many."""
+        keys = [k for k, c in self._customers.items() if k[0] == business_id and c == customer_id]
+        for k in keys:
+            self._data.pop(k, None)
+            self._customers.pop(k, None)
+        return len(keys)
 
     def lock(self, business_id: str, session_id: str) -> AbstractAsyncContextManager[None]:
         return self._locks.hold((business_id, session_id))
@@ -121,29 +137,3 @@ class InMemorySessionStore:
 
     def __len__(self) -> int:
         return len(self._data)
-
-
-class SupabaseSessionStore:
-    """SEAM for later: sessions in Supabase (tables ``conversations`` and ``messages``,
-    see ``migrations/001_multi_business.sql``), always filtered by ``business_id``.
-
-    Not implemented in Phase 1. When built it must: key every read/write by
-    (business_id, session_id), apply the same TTL, store no secrets, and use the service-role
-    key only on the server. ``lock`` can stay process-local while there is one machine; with
-    several machines it needs a row lock or advisory lock instead.
-    """
-
-    def __init__(self, *args: object, **kwargs: object) -> None:
-        raise NotImplementedError("SupabaseSessionStore is a Phase 2 seam; use InMemorySessionStore")
-
-    async def get(self, business_id: str, session_id: str) -> SessionState | None:
-        raise NotImplementedError
-
-    async def save(self, state: SessionState) -> None:
-        raise NotImplementedError
-
-    async def delete(self, business_id: str, session_id: str) -> None:
-        raise NotImplementedError
-
-    def lock(self, business_id: str, session_id: str) -> AbstractAsyncContextManager[None]:
-        raise NotImplementedError

@@ -482,6 +482,40 @@ def write_bundle(bundle: Bundle, business_id: str, out: Path, public: Path, forc
                 shutil.copyfile(bundle.images[p.sku], dest / Path(p.image).name)
 
 
+def has_whatsapp_config(business_id: str, out: Path) -> bool:
+    """True when the business folder already has a channels.json that sets up WhatsApp (a phone
+    number id, or mode test/live). An unreadable channels.json counts as set up (warn rather than
+    stay silent)."""
+    from . import channels_config  # noqa: PLC0415
+
+    if not (out / channels_config.CHANNELS_FILE).is_file():
+        return False
+    try:
+        cfg = channels_config.load_channels(business_id, out.parent)
+    except channels_config.ChannelsConfigError:
+        return True
+    return bool(cfg.whatsapp.phone_number_id) or cfg.mode != "demo"
+
+
+def whatsapp_image_warnings(bundle: Bundle, business_id: str, out: Path) -> list[str]:
+    """WhatsApp (Meta) shows only JPEG and PNG pictures: warn for every SVG (or other non-JPEG/PNG)
+    product image when the business has WhatsApp config. The website shows them fine."""
+    from .channels_config import WHATSAPP_IMAGE_EXTS  # noqa: PLC0415
+
+    if not bundle.products or not has_whatsapp_config(business_id, out):
+        return []
+    out_list = []
+    for p in bundle.products:
+        image = (p.image or "").strip()
+        if image and not image.lower().split("?", 1)[0].endswith(WHATSAPP_IMAGE_EXTS):
+            kind = "SVG" if image.lower().endswith(".svg") else Path(image).suffix.lstrip(".").upper()
+            out_list.append(f"SKU {p.sku}: image {image} is {kind or 'not JPEG/PNG'}. This business "
+                            "has WhatsApp set up, and WhatsApp only accepts JPEG and PNG, so this "
+                            "product is sent as a text card without its picture. Use a .jpg or .png "
+                            "photo (--images)")
+    return out_list
+
+
 def run(source: Path, business_id: str, out: Path, *, images: Path | None = None,
         public: Path = DEFAULT_PUBLIC, force: bool = False, check_only: bool = False,
         stream: Any = None) -> int:
@@ -501,6 +535,7 @@ def run(source: Path, business_id: str, out: Path, *, images: Path | None = None
                     report.add(f"SKU {p.sku}", f"{target} already exists with a different picture. "
                                "Use --force to replace it")
 
+    report.warnings.extend(whatsapp_image_warnings(bundle, business_id, out))
     for w in report.warnings:
         print(f"warning: {w}", file=stream)
     if not report.ok:

@@ -1,4 +1,4 @@
-"""InMemorySessionStore: keying, copies, TTL, LRU bound, per-session locks, Supabase seam."""
+"""InMemorySessionStore: keying, copies, TTL, LRU bound, per-session locks."""
 
 from __future__ import annotations
 
@@ -6,7 +6,7 @@ import anyio
 import pytest
 
 from ijoms_agent.models import SessionState
-from ijoms_agent.store import InMemorySessionStore, SupabaseSessionStore
+from ijoms_agent.store import InMemorySessionStore
 
 SID = "session_abcdefghij01"
 SID2 = "session_abcdefghij02"
@@ -115,9 +115,11 @@ async def test_lock_serialises_one_session_only() -> None:
     assert len(s._locks) == 0  # locks are released and dropped
 
 
-def test_supabase_store_is_a_stub() -> None:
-    with pytest.raises(NotImplementedError):
-        SupabaseSessionStore()
+def test_old_supabase_stub_is_gone() -> None:
+    import ijoms_agent.store as store_mod
+    from ijoms_agent.repos import PostgresSessionStore, session_store_from_settings  # noqa: F401
+
+    assert not hasattr(store_mod, "SupabaseSessionStore")
 
 
 def test_rejects_bad_limits() -> None:
