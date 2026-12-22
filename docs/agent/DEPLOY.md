@@ -132,6 +132,8 @@ curl.exe https://ijoms-agent.fly.dev/health
 curl.exe https://ijoms-agent.fly.dev/v1/businesses/demo/public
 ```
 
+**Every `fly deploy` brings the worker machine back.** Run `fly scale count web=1 worker=0 -a ijoms-agent` again after each deploy of the website demo, and check `fly machines list`.
+
 For the website demo run `fly scale count web=1 worker=0 -a ijoms-agent`: the worker only idles on
 `STORE=memory`, and a machine you do not need still costs money. Use `worker=1` only for a real business
 (`STORE=postgres`). Never run more than one web machine while `STORE=memory`.

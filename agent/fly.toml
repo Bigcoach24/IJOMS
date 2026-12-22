@@ -80,10 +80,14 @@ kill_timeout = "85s"          # > uvicorn graceful shutdown (75 s) > request bud
   processes = ["web"]          # only web machines receive HTTP traffic and health checks
   internal_port = 8080
   force_https = true
-  # Always one machine awake: a sales chat should not wait for a cold start.
-  auto_stop_machines = "off"
+  # WEBSITE DEMO: the machine sleeps when nobody is chatting and wakes when a visitor arrives, so the demo
+  # is not billed for idle hours. The first visitor after a quiet spell waits a few seconds. Sessions, rate
+  # limits and the daily AI-call cap live in memory, so they reset when the machine sleeps; Google's own
+  # spending limit is the real ceiling. For a REAL business ("live") switch back to auto_stop_machines =
+  # "off" and min_machines_running = 1: a sales chat should not wait for a cold start.
+  auto_stop_machines = "stop"
   auto_start_machines = true
-  min_machines_running = 1
+  min_machines_running = 0
 
   [http_service.concurrency]
     type = "requests"
