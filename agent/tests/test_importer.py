@@ -258,7 +258,7 @@ SAFE_FAQ_ANSWERS = [
     "I cannot assess or treat a skin condition.",
     "It is not represented as a treatment for melasma or any medical condition.",
     "Please speak with a qualified healthcare professional before starting products for a diagnosed or active skin condition.",
-    "Ask your doctor about treatment options for a diagnosed condition.",
+    "Ask your doctor about a diagnosed condition before starting a new product.",
     "We never claim to cure anything.",
 ]
 
@@ -271,6 +271,8 @@ UNSAFE_FAQ_ANSWERS = [
     "It permanently removes dark spots.",
     "This cream bleaches skin safely.",
     "Not only does it moisturise, it heals scars.",
+    "It will not cure acne, but it cures dark spots.",
+    "It will not treat eczema, it treats dry patches.",
     "I can diagnose your rash for you.",
     "You have eczema, so use this.",
 ]

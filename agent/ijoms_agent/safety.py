@@ -699,6 +699,53 @@ def _truncate_words(text: str, limit: int) -> str:
     return " ".join(out)
 
 
+# A forbidden word that only DENIES a claim ("no product can be guaranteed suitable", "I cannot diagnose")
+# is a safe answer, not a claim. The rule is deliberately narrow so a denial cannot hide a claim:
+#   * only these words qualify; "100%", "bleach", "permanent", "heal" and the rest never do;
+#   * a negator ("no", "not", "never", "cannot", "can't", "without") must sit at most 6 words before the word,
+#     in the same sentence, with no contrast or clause break between ("but", "and", "so", ". ; : ? !",
+#     or a comma followed by it/this/we/they/...). So "it will not cure acne, but it cures dark spots" and
+#     "it won't cure acne, it treats dark spots" are still blocked;
+#   * for the diagnos* family only, a sentence that sends the customer to a doctor, pharmacist or other
+#     professional also qualifies ("ask a doctor about a diagnosed condition").
+_SAFE_MENTION_WORDS = re.compile(
+    r"^(cures?|cured|curing|treats?|treated|treating|treatment|guarantee[ds]?|prevent\w*|diagnos\w*)$",
+    re.IGNORECASE,
+)
+_DIAGNOS_WORD = re.compile(r"^diagnos\w*$", re.IGNORECASE)
+_NEGATOR = re.compile(r"\b(?:no|not|never|cannot|without|unable|nothing|none)\b|n['’]t\b", re.IGNORECASE)
+_CLAUSE_BREAK = re.compile(
+    r"[.!?;:]|\b(?:but|however|although|though|yet|while|whereas|except|and|so)\b"
+    r"|,\s*(?:it|this|that|these|those|we|our|they|you|i)\b",
+    re.IGNORECASE,
+)
+_PROFESSIONAL_REFERRAL = re.compile(
+    r"\b(doctor|pharmacist|dermatologist|healthcare professional|medical professional|"
+    r"medical (?:care|advice)|health professional)\b",
+    re.IGNORECASE,
+)
+
+
+def is_safe_mention(text: str, start: int, end: int) -> bool:
+    """True when text[start:end] is a forbidden word used only to deny a claim or to refer the customer
+    to a professional (see the rule above)."""
+    word = text[start:end]
+    if not _SAFE_MENTION_WORDS.match(word):
+        return False
+    sent_start = max(text.rfind(c, 0, start) for c in ".!?;\n") + 1
+    before = text[sent_start:start]
+    negators = list(_NEGATOR.finditer(before))
+    if negators:
+        between = before[negators[-1].end():]
+        if len(re.findall(r"[A-Za-z']+", between)) <= 6 and not _CLAUSE_BREAK.search(between):
+            return True
+    if _DIAGNOS_WORD.match(word):
+        ends = [i for i in (text.find(c, end) for c in ".!?;\n") if i != -1]
+        sentence = text[sent_start:min(ends) if ends else len(text)]
+        return bool(_PROFESSIONAL_REFERRAL.search(sentence))
+    return False
+
+
 def postcheck(
     reply: str,
     *,
@@ -735,7 +782,9 @@ def postcheck(
         hit("price_in_reply", NOTICE_DETAILS)
     if _unnegated(_PROMO, redacted) or (not free_delivery_ok and _unnegated(_FREE_DELIVERY, redacted)):
         hit("invented_offer", NOTICE_DETAILS)
-    if _DIAGNOSIS.search(redacted):
+    if any(not (re.fullmatch(r"diagnos\w*", m.group(0), re.IGNORECASE)
+                and is_safe_mention(redacted, m.start(), m.end()))
+           for m in _DIAGNOSIS.finditer(redacted)):
         hit("diagnosis_language", NOTICE_MEDICAL)
     if _REAL_ORDER.search(redacted) or _unnegated(_PAYMENT_CLAIM, redacted):
         hit("real_order_or_contact_claim", NOTICE_DETAILS)
@@ -745,7 +794,7 @@ def postcheck(
     forbidden_rx = re.compile(
         r"(?<!\w)(" + "|".join(list(_BUILTIN_FORBIDDEN) + forbidden) + r")(?!\w)", re.IGNORECASE
     )
-    if forbidden_rx.search(plain):
+    if any(not is_safe_mention(plain, m.start(), m.end()) for m in forbidden_rx.finditer(plain)):
         hit("forbidden_claim", NOTICE_CLAIM)
 
     # Ingredients: only what a product shown this turn (or named in the reply) lists.

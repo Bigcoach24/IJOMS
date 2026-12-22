@@ -325,34 +325,7 @@ def _claim_regex(policies: Policies | None) -> re.Pattern[str]:
                       re.IGNORECASE)
 
 
-# Words that may appear in a FAQ answer when they only DENY a claim or send the customer to a
-# professional ("we cannot diagnose", "no result is guaranteed", "see a doctor about a diagnosed
-# condition"). Every other forbidden word (100%, bleach, permanent, ...) is refused wherever it is.
-_SAFE_MENTION_WORDS = re.compile(
-    r"^(cures?|cured|curing|treats?|treated|treating|treatment|guarantee[ds]?|prevent\w*|diagnos\w*)$",
-    re.IGNORECASE,
-)
-_NEGATION_BEFORE = re.compile(
-    r"(?:\b(?:no|not|never|cannot|without|unable)\b|n['’]t\b)[^.!?;:]{0,40}$", re.IGNORECASE
-)
-_PROFESSIONAL_REFERRAL = re.compile(
-    r"\b(doctor|pharmacist|dermatologist|healthcare professional|medical professional|"
-    r"medical (?:care|advice)|health professional)\b",
-    re.IGNORECASE,
-)
-
-
-def _is_safe_mention(text: str, start: int, end: int) -> bool:
-    """The word at text[start:end] denies a claim or sits in a referral to a professional."""
-    word = text[start:end]
-    if not _SAFE_MENTION_WORDS.match(word):
-        return False
-    sent_start = max(text.rfind(c, 0, start) for c in ".!?;\n") + 1
-    sent_end_candidates = [i for i in (text.find(c, end) for c in ".!?;\n") if i != -1]
-    sentence = text[sent_start:min(sent_end_candidates) if sent_end_candidates else len(text)]
-    if _NEGATION_BEFORE.search(text[max(sent_start, start - 80):start]):
-        return True
-    return bool(_PROFESSIONAL_REFERRAL.search(sentence))
+_is_safe_mention = safety.is_safe_mention  # one shared rule for the importer and the chat-time check
 
 
 def claim_problems(text: str, forbidden: re.Pattern[str], *, medical_words: bool,
