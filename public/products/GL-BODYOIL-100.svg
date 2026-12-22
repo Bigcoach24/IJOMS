@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 600" role="img" aria-label="SilkGlow Body Oil (placeholder)">
+<rect width="600" height="600" fill="#f3eefb"/>
+<rect x="225" y="130" width="150" height="320" rx="26" fill="#ffffff" stroke="#b79ce0" stroke-width="4"/>
+<rect x="255" y="95" width="90" height="48" rx="12" fill="#b79ce0"/>
+<rect x="245" y="230" width="110" height="110" rx="10" fill="#ede4fa"/>
+<text x="300" y="275" text-anchor="middle" font-family="Arial" font-size="17" font-weight="700" fill="#5b3d94">GlowLab</text>
+<text x="300" y="300" text-anchor="middle" font-family="Arial" font-size="13" fill="#5b3d94">100 ml</text>
+<text x="300" y="510" text-anchor="middle" font-family="Arial" font-size="24" font-weight="700" fill="#3d2a63">SilkGlow Body Oil</text>
+<text x="300" y="545" text-anchor="middle" font-family="Arial" font-size="15" fill="#7a6a99">Placeholder image: replace with a real product photo</text>
+</svg>

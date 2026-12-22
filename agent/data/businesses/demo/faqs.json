@@ -1,148 +1,182 @@
 [
   {
     "business_id": "demo",
-    "id": "how-order",
-    "question": "How do I place an order?",
-    "answer": "Tell me which product you want. I will ask for your name, phone number, delivery city and address, then show a summary. In this demo no real order is placed.",
+    "id": "is-glowlab-skincare-a-real-brand",
+    "question": "Is GlowLab Skincare a real brand?",
+    "answer": "No. GlowLab Skincare is a fictional demonstration brand created to test the IJOMS AI assistant. Its products, prices, policies and contact details are samples, not real offers.",
     "tags": [
-      "order"
+      "brand"
     ]
   },
   {
     "business_id": "demo",
-    "id": "delivery-time",
-    "question": "How long does delivery take?",
-    "answer": "Delivery times depend on your city. Port Harcourt and Oyigbo are usually same day or next day; Lagos and Abuja take a few working days. See the delivery details for your city.",
+    "id": "are-these-products-original-or-authentic",
+    "question": "Are these products original or authentic?",
+    "answer": "This is a demo catalogue, so no physical products are being sold. A real business must provide supplier and authenticity evidence before the assistant can make authenticity claims.",
     "tags": [
-      "delivery"
+      "authenticity"
     ]
   },
   {
     "business_id": "demo",
-    "id": "delivery-areas",
-    "question": "Which cities do you deliver to?",
-    "answer": "Sample delivery cities are Port Harcourt, Oyigbo, Lagos and Abuja. If your city is not listed, a person from the team can check what is possible.",
-    "tags": [
-      "delivery"
-    ]
-  },
-  {
-    "business_id": "demo",
-    "id": "delivery-fee",
-    "question": "How much is delivery?",
-    "answer": "The delivery fee depends on the city. I will show it in your order summary once I know your city.",
+    "id": "do-you-deliver-to-my-area",
+    "question": "Do you deliver to my area?",
+    "answer": "The demo delivery areas are Port Harcourt and Oyigbo. Other locations are marked for manual confirmation. These are sample settings only.",
     "tags": [
       "delivery"
     ]
   },
   {
     "business_id": "demo",
-    "id": "payment",
-    "question": "How do I pay?",
-    "answer": "This is a demo, so no payment is taken. In a real shop the team would share approved payment options after you confirm your order.",
+    "id": "what-is-the-delivery-fee",
+    "question": "What is the delivery fee?",
+    "answer": "For this demo, the sample fee is ₦1,000 within Port Harcourt and ₦1,000 within Oyigbo. Other Rivers State locations are quoted after manual confirmation. No real delivery is available.",
+    "tags": [
+      "delivery"
+    ]
+  },
+  {
+    "business_id": "demo",
+    "id": "how-do-i-choose-a-product-for-my-skin",
+    "question": "How do I choose a product for my skin?",
+    "answer": "Tell me your general skin type and what you would like your routine to feel like. I can explain the demo catalogue, but I cannot diagnose a skin condition or guarantee a result.",
+    "tags": [
+      "general"
+    ]
+  },
+  {
+    "business_id": "demo",
+    "id": "how-do-i-use-the-cleanser",
+    "question": "How do I use the cleanser?",
+    "answer": "Wet your face, gently massage 1–2 pumps over the skin for about 30–60 seconds, then rinse. The sample routine suggests morning and evening use as tolerated.",
+    "tags": [
+      "product"
+    ]
+  },
+  {
+    "business_id": "demo",
+    "id": "can-i-use-the-serum-and-moisturiser-toge",
+    "question": "Can I use the serum and moisturiser together?",
+    "answer": "The demo routine pairs the EvenTone Niacinamide Serum with DailyCloud Barrier Moisturiser. Apply the serum first, then moisturiser. Introduce new products gradually and stop if irritation occurs.",
+    "tags": [
+      "product"
+    ]
+  },
+  {
+    "business_id": "demo",
+    "id": "how-long-before-i-see-results",
+    "question": "How long before I see results?",
+    "answer": "It varies by person and product. We cannot promise a timeline or guaranteed result. Moisturising effects may be felt soon after use, while visible appearance changes can vary and may take longer.",
+    "tags": [
+      "general"
+    ]
+  },
+  {
+    "business_id": "demo",
+    "id": "are-the-products-suitable-for-sensitive-",
+    "question": "Are the products suitable for sensitive skin?",
+    "answer": "Some demo products may be suitable for people who tolerate their ingredients, but no product can be guaranteed suitable for every sensitive-skin customer. Check the ingredient list and patch test first.",
+    "tags": [
+      "general"
+    ]
+  },
+  {
+    "business_id": "demo",
+    "id": "can-i-use-these-products-if-i-have-acne-",
+    "question": "Can I use these products if I have acne or eczema?",
+    "answer": "I cannot assess or treat a skin condition. Please speak with a qualified healthcare professional before starting products for a diagnosed or active skin condition.",
+    "tags": [
+      "general"
+    ]
+  },
+  {
+    "business_id": "demo",
+    "id": "are-the-products-safe-during-pregnancy-o",
+    "question": "Are the products safe during pregnancy or breastfeeding?",
+    "answer": "I cannot confirm pregnancy or breastfeeding suitability. Please review the full ingredient list with your healthcare professional before using a new skincare product.",
+    "tags": [
+      "general"
+    ]
+  },
+  {
+    "business_id": "demo",
+    "id": "do-you-have-products-for-dark-spots",
+    "question": "Do you have products for dark spots?",
+    "answer": "The demo serum has a limited cosmetic description: it helps improve the appearance of uneven-looking skin tone. It is not represented as a treatment for melasma or any medical condition.",
+    "tags": [
+      "general"
+    ]
+  },
+  {
+    "business_id": "demo",
+    "id": "can-i-use-the-sunscreen-every-day",
+    "question": "Can I use the sunscreen every day?",
+    "answer": "The sunscreen entry is a demonstration placeholder. Its SPF claim and directions must not be used for a real sale until the finished formula has appropriate testing and label review.",
+    "tags": [
+      "product"
+    ]
+  },
+  {
+    "business_id": "demo",
+    "id": "what-payment-methods-do-you-accept",
+    "question": "What payment methods do you accept?",
+    "answer": "No real payments are accepted in this demo. The sample checkout may display bank transfer, USSD or card as illustrative options only. Never send money to the sample details.",
     "tags": [
       "payment"
     ]
   },
   {
     "business_id": "demo",
-    "id": "returns",
-    "question": "What is your returns policy?",
-    "answer": "Sample policy: unopened products can be returned within 7 days. Opened skincare cannot be returned for hygiene reasons. A person from the team handles any return.",
+    "id": "how-long-does-delivery-take",
+    "question": "How long does delivery take?",
+    "answer": "No real delivery takes place in this demo. A real vendor must provide confirmed delivery timelines for each location before the assistant can quote them.",
+    "tags": [
+      "delivery"
+    ]
+  },
+  {
+    "business_id": "demo",
+    "id": "can-i-return-a-product",
+    "question": "Can I return a product?",
+    "answer": "Sample policy: unopened and unused items may be requested for return within 7 days of delivery, subject to human review. This is not a real return offer.",
     "tags": [
       "returns"
     ]
   },
   {
     "business_id": "demo",
-    "id": "refund",
-    "question": "Can I get a refund?",
-    "answer": "Refunds are handled by a person on the team. I can pass your request on to them.",
+    "id": "what-if-my-order-arrives-damaged",
+    "question": "What if my order arrives damaged?",
+    "answer": "Please share your order reference and a description or photo with the human support team. In the demo, the assistant records the issue and does not promise a refund or replacement before review.",
     "tags": [
-      "refund",
+      "returns"
+    ]
+  },
+  {
+    "business_id": "demo",
+    "id": "can-i-order-in-bulk",
+    "question": "Can I order in bulk?",
+    "answer": "Yes, the demo assistant can collect the requested products and quantities, then pass the enquiry to a human. It must not invent wholesale prices or discounts.",
+    "tags": [
+      "order"
+    ]
+  },
+  {
+    "business_id": "demo",
+    "id": "can-i-speak-to-a-person",
+    "question": "Can I speak to a person?",
+    "answer": "Of course. I can pass this conversation to the sample customer-care representative, Grace. Please do not share payment PINs, passwords or one-time passcodes.",
+    "tags": [
       "handover"
     ]
   },
   {
     "business_id": "demo",
-    "id": "authentic",
-    "question": "Are your products original?",
-    "answer": "Glow Demo Naturals is a fictional sample brand. In a real shop, this answer would describe where products are made and stored.",
+    "id": "do-you-offer-discounts",
+    "question": "Do you offer discounts?",
+    "answer": "No discount is configured in this demo. I will not create or promise a promotion unless the business has supplied an approved offer.",
     "tags": [
-      "trust"
-    ]
-  },
-  {
-    "business_id": "demo",
-    "id": "skin-type",
-    "question": "How do I know my skin type?",
-    "answer": "A simple guide: if your face feels shiny by midday it is often oily; tight and flaky often means dry; both is combination. Tell me how your skin feels and I will suggest from our range.",
-    "tags": [
-      "skin"
-    ]
-  },
-  {
-    "business_id": "demo",
-    "id": "routine-order",
-    "question": "In what order should I use products?",
-    "answer": "A simple order is cleanser, toner, serum, moisturiser, then sunscreen in the morning. Each product page has its own usage steps.",
-    "tags": [
-      "routine"
-    ]
-  },
-  {
-    "business_id": "demo",
-    "id": "sunscreen-daily",
-    "question": "Do I need sunscreen every day?",
-    "answer": "Daily sunscreen is a common part of a skincare routine. Our Daily Shield Sunscreen SPF 50 is designed for the face. Reapply if you stay in strong sun.",
-    "tags": [
-      "sunscreen"
-    ]
-  },
-  {
-    "business_id": "demo",
-    "id": "patch-test",
-    "question": "Should I patch test first?",
-    "answer": "Yes, it is a good habit to test any new product on a small area first and wait a day. Stop using a product if your skin reacts.",
-    "tags": [
-      "safety"
-    ]
-  },
-  {
-    "business_id": "demo",
-    "id": "skin-reaction",
-    "question": "What if my skin reacts to a product?",
-    "answer": "Stop using it and rinse your skin with water. I cannot give medical advice, so please speak to a doctor or pharmacist if it does not settle. I can also pass you to a person on the team.",
-    "tags": [
-      "safety",
-      "handover"
-    ]
-  },
-  {
-    "business_id": "demo",
-    "id": "fragrance",
-    "question": "Are your products fragrance-free?",
-    "answer": "Please check each product ingredient list. I will only state what is in our product information and will tell you if I cannot confirm something.",
-    "tags": [
-      "ingredients"
-    ]
-  },
-  {
-    "business_id": "demo",
-    "id": "bundle",
-    "question": "Do you have a starter bundle?",
-    "answer": "Yes, the Starter Routine Bundle has the Gentle Daily Cleanser, Soft Cloud Moisturiser and Daily Shield Sunscreen at a bundle price.",
-    "tags": [
-      "bundle"
-    ]
-  },
-  {
-    "business_id": "demo",
-    "id": "contact",
-    "question": "How can I speak to a person?",
-    "answer": "Just say you would like to talk to a person and I will pass your details to the team. In this demo that is a simulated handover.",
-    "tags": [
-      "handover"
+      "offers"
     ]
   }
 ]

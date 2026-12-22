@@ -58,7 +58,7 @@ Problems are numbered. Row numbers count the header as row 1, exactly as Excel s
 | `bad SKU` | Capitals, digits, `-`, `_`, 2-40 characters. Fix every `pairs_with` that uses it too. |
 | `duplicate SKU: already used on row N` | Each product needs its own SKU. |
 | `pairs_with names SKU 'X', which is not in products.csv` | A typo, or a product that is not in the sheet. |
-| `forbidden claim word 'cure'` / `'treat'` / `'guarantee'` / `'bleach'` | Reword as a cosmetic feel or look: "helps skin feel smooth". Negations are refused too ("we cannot cure"): write "please see a doctor or pharmacist". |
+| `forbidden claim word 'cure'` / `'treat'` / `'guarantee'` / `'bleach'` | Reword as a cosmetic feel or look: "helps skin feel smooth". In a FAQ answer, a denial ("we cannot diagnose", "no result is guaranteed") or a referral ("ask a doctor about a diagnosed condition") is accepted; in product benefits and blurbs these words are always refused. |
 | `diagnosis language` | Answers must never tell a customer what condition they have. |
 | `medical word 'acne'` (benefits and blurbs only) | Products may not promise anything about conditions. |
 | `missing image` | Add `<SKU>.jpg` (or png, webp, svg) to the photo folder, or name the file in the `image` column. |

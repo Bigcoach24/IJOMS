@@ -245,3 +245,47 @@ def test_out_folder_must_be_named_after_business(source: Path, tmp_path: Path) -
     buf = io.StringIO()
     code = importer.run(source, "demo", tmp_path / "wrong", public=tmp_path / "p", stream=buf)
     assert code == 1 and "folder name must be the business id" in buf.getvalue()
+
+
+# --------------------------------------------------------------------------- FAQ safe mentions
+
+_FORBIDDEN_RX = importer._claim_regex(None)
+
+SAFE_FAQ_ANSWERS = [
+    "I cannot diagnose a skin condition or guarantee a result.",
+    "We cannot promise a timeline or guaranteed result.",
+    "No product can be guaranteed suitable for every sensitive-skin customer.",
+    "I cannot assess or treat a skin condition.",
+    "It is not represented as a treatment for melasma or any medical condition.",
+    "Please speak with a qualified healthcare professional before starting products for a diagnosed or active skin condition.",
+    "Ask your doctor about treatment options for a diagnosed condition.",
+    "We never claim to cure anything.",
+]
+
+UNSAFE_FAQ_ANSWERS = [
+    "This serum cures acne.",
+    "It treats eczema fast.",
+    "We guarantee results in 7 days.",
+    "Results are guaranteed.",
+    "You will see 100% clear skin.",
+    "It permanently removes dark spots.",
+    "This cream bleaches skin safely.",
+    "Not only does it moisturise, it heals scars.",
+    "I can diagnose your rash for you.",
+    "You have eczema, so use this.",
+]
+
+
+@pytest.mark.parametrize("text", SAFE_FAQ_ANSWERS)
+def test_faq_denials_and_referrals_are_accepted(text):
+    assert importer.claim_problems(text, _FORBIDDEN_RX, medical_words=False, allow_safe_mentions=True) == []
+
+
+@pytest.mark.parametrize("text", UNSAFE_FAQ_ANSWERS)
+def test_faq_real_claims_are_still_refused(text):
+    assert importer.claim_problems(text, _FORBIDDEN_RX, medical_words=False, allow_safe_mentions=True)
+
+
+@pytest.mark.parametrize("text", SAFE_FAQ_ANSWERS[:4])
+def test_benefits_and_blurbs_never_get_the_leniency(text):
+    assert importer.claim_problems(text, _FORBIDDEN_RX, medical_words=False)

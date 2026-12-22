@@ -3,31 +3,35 @@
   "forbidden_claims": [
     "cure",
     "treat",
+    "prevent",
     "heal",
     "guarantee",
     "100%",
+    "instant results",
     "permanent",
     "bleach",
     "whiten skin",
     "lighten skin permanently",
     "remove scars",
     "clinically proven",
+    "clinically tested",
     "dermatologist approved",
+    "NAFDAC registered",
     "anti-aging",
     "diagnose",
     "prescription"
   ],
-  "medical_referral_text": "I cannot give medical advice. For a skin condition, reaction, pregnancy or medicines, please speak to a doctor, pharmacist or dermatologist. I can pass you to a person on our team if you like.",
+  "medical_referral_text": "I can't assess or treat a skin condition, and I can't confirm whether a product is suitable during pregnancy, breastfeeding or with a medical condition. I can share the ingredient list, but please check it with your qualified healthcare professional before using a product.",
   "handover_triggers": [
     "customer asks for a person or agent",
-    "complaint about a product or delivery",
-    "refund or return request",
-    "allergic reaction, burning or spreading rash",
-    "pregnancy or breastfeeding question",
-    "city not in delivery zones",
-    "question the catalogue cannot answer after one attempt"
+    "complaint or damaged delivery",
+    "refund, return or exchange request",
+    "angry or distressed customer",
+    "bulk or wholesale order",
+    "allergy, reaction, pregnancy, breastfeeding or medical condition",
+    "question the approved knowledge cannot answer"
   ],
-  "reaction_script": "I am sorry your skin is reacting. Please stop using the product, rinse gently with water, and speak to a doctor or pharmacist, especially if there is swelling, burning or it is spreading. I cannot give medical advice. I can pass your details to our team.",
+  "reaction_script": "I'm sorry you're experiencing that. Please stop using the product for now. I can't assess or diagnose a reaction. If symptoms are severe, worsening, or involve breathing difficulty, facial or throat swelling, or widespread blistering, seek urgent medical care. I'll pass your product question to our human support contact.",
   "consent_text": "[PLACEHOLDER] Would you like a reminder when it may be time to restock? Reply YES. You can reply STOP any time.",
   "privacy_text": "[PLACEHOLDER] We use your number only to help with your order and, if you agree, to send restock reminders. Reply STOP any time and we will stop messaging you."
 }

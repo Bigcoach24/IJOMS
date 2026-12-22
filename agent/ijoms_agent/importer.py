@@ -325,13 +325,52 @@ def _claim_regex(policies: Policies | None) -> re.Pattern[str]:
                       re.IGNORECASE)
 
 
-def claim_problems(text: str, forbidden: re.Pattern[str], *, medical_words: bool) -> list[str]:
-    """Why ``text`` may not be shown to customers (empty list = fine)."""
+# Words that may appear in a FAQ answer when they only DENY a claim or send the customer to a
+# professional ("we cannot diagnose", "no result is guaranteed", "see a doctor about a diagnosed
+# condition"). Every other forbidden word (100%, bleach, permanent, ...) is refused wherever it is.
+_SAFE_MENTION_WORDS = re.compile(
+    r"^(cures?|cured|curing|treats?|treated|treating|treatment|guarantee[ds]?|prevent\w*|diagnos\w*)$",
+    re.IGNORECASE,
+)
+_NEGATION_BEFORE = re.compile(
+    r"(?:\b(?:no|not|never|cannot|without|unable)\b|n['’]t\b)[^.!?;:]{0,40}$", re.IGNORECASE
+)
+_PROFESSIONAL_REFERRAL = re.compile(
+    r"\b(doctor|pharmacist|dermatologist|healthcare professional|medical professional|"
+    r"medical (?:care|advice)|health professional)\b",
+    re.IGNORECASE,
+)
+
+
+def _is_safe_mention(text: str, start: int, end: int) -> bool:
+    """The word at text[start:end] denies a claim or sits in a referral to a professional."""
+    word = text[start:end]
+    if not _SAFE_MENTION_WORDS.match(word):
+        return False
+    sent_start = max(text.rfind(c, 0, start) for c in ".!?;\n") + 1
+    sent_end_candidates = [i for i in (text.find(c, end) for c in ".!?;\n") if i != -1]
+    sentence = text[sent_start:min(sent_end_candidates) if sent_end_candidates else len(text)]
+    if _NEGATION_BEFORE.search(text[max(sent_start, start - 80):start]):
+        return True
+    return bool(_PROFESSIONAL_REFERRAL.search(sentence))
+
+
+def claim_problems(text: str, forbidden: re.Pattern[str], *, medical_words: bool,
+                   allow_safe_mentions: bool = False) -> list[str]:
+    """Why ``text`` may not be shown to customers (empty list = fine).
+
+    ``allow_safe_mentions`` is for free-text answers a person approved (FAQs): a denial such as
+    "we cannot diagnose" or a referral such as "ask a doctor about a diagnosed condition" is fine.
+    Product benefits and blurbs never get it: they must state only cosmetic feel or look."""
     out = []
     for m in forbidden.finditer(text):
+        if allow_safe_mentions and _is_safe_mention(text, m.start(), m.end()):
+            continue
         out.append(f"forbidden claim word {m.group(0)!r}")
-    if safety._DIAGNOSIS.search(text):
-        out.append(f"diagnosis language {safety._DIAGNOSIS.search(text).group(0)!r}")  # type: ignore[union-attr]
+    for m in safety._DIAGNOSIS.finditer(text):
+        if allow_safe_mentions and _is_safe_mention(text, m.start(), m.end()):
+            continue
+        out.append(f"diagnosis language {m.group(0)!r}")
     if medical_words:
         low = text.lower()
         out += [f"medical word {w!r}" for w in MEDICAL_WORDS if w in low]
@@ -379,10 +418,10 @@ def _check(bundle: Bundle, prows: list[tuple[int, Product]], frows: list[tuple[i
                                "(for example 'helps skin feel soft')")
     for row_no, f in frows:
         plain = safety._strip_names(f.answer, products, brands)
-        for why in claim_problems(plain, forbidden, medical_words=False):
+        for why in claim_problems(plain, forbidden, medical_words=False, allow_safe_mentions=True):
             report.add(f"faqs.csv row {row_no} (id {f.id})",
-                       f"answer: {why}. Reword it without medical promises (even 'we cannot cure' "
-                       "is refused; say 'please see a doctor' instead)")
+                       f"answer: {why}. Reword it without medical promises. Denials such as "
+                       "'we cannot diagnose' are fine; claims such as 'this treats acne' are not")
 
 
 def _check_images(prows: list[tuple[int, Product]], images: Path | None, public: Path,

@@ -39,7 +39,7 @@ whiten, permanent, 100%, diagnose, and medical words such as acne, eczema or sca
 |---|---|
 | id | A short unique label, for example `delivery-time`. Leave empty and we will number them. |
 | question | The customer's question. |
-| answer | Your approved answer. Do not use cure, treat, guarantee or diagnose, even in "we cannot cure"; write "please see a doctor or pharmacist" instead. |
+| answer | Your approved answer. Never claim to cure, treat, prevent or guarantee anything. A denial ("we cannot diagnose a skin condition") or a referral ("please see a doctor") is fine. |
 | tags | Topic words separated by `;`, for example `delivery; payment`. |
 
 ## delivery.csv (one row per city)

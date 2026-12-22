@@ -3,27 +3,17 @@
   "zones": [
     {
       "city": "Port Harcourt",
-      "fee_ngn": 2500,
-      "eta_text": "Same day or next day"
+      "fee_ngn": 1000,
+      "eta_text": "Delivery time to be confirmed by the team (demo)"
     },
     {
       "city": "Oyigbo",
-      "fee_ngn": 3000,
-      "eta_text": "1 to 2 days"
-    },
-    {
-      "city": "Lagos",
-      "fee_ngn": 4500,
-      "eta_text": "2 to 4 working days"
-    },
-    {
-      "city": "Abuja",
-      "fee_ngn": 5000,
-      "eta_text": "2 to 4 working days"
+      "fee_ngn": 1000,
+      "eta_text": "Delivery time to be confirmed by the team (demo)"
     }
   ],
-  "not_covered_text": "We do not deliver to that city yet. A person from the team can check what is possible for you.",
-  "pickup": "Sample only: pickup is not available in this demo.",
-  "payment_info_text": "SAMPLE: payment details would be shared by the team after a real order is confirmed. No payment is taken in this demo.",
-  "returns_policy": "SAMPLE: unopened products can be returned within 7 days. Opened skincare cannot be returned."
+  "not_covered_text": "That location is not one of the demo delivery areas (Port Harcourt and Oyigbo). Other Rivers State locations are quoted after manual confirmation, so I can pass your request to Grace.",
+  "pickup": "Pickup is not available in this demo.",
+  "payment_info_text": "No real payments are accepted in this demo. Any bank transfer, USSD or card option shown is illustrative only. Never send money to sample details.",
+  "returns_policy": "Demo policy: unopened and unused items may be requested for return within 7 days of delivery, subject to human review. No refund, exchange or replacement is automatic; Grace must review the request."
 }
