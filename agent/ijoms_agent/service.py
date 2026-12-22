@@ -126,13 +126,24 @@ class _LazyEngine:
     def __init__(self) -> None:
         self._fn: Any = None
 
-    async def run_turn(self, business: Business, repo: CatalogueRepo, state: SessionState,
-                       message: str) -> TurnResult:
+    def _load(self) -> Any:
         if self._fn is None:
             from . import engine as engine_mod  # noqa: PLC0415  (lazy on purpose)
 
             self._fn = engine_mod.run_turn
-        return await self._fn(business, repo, state, message)
+        return self._fn
+
+    async def warm(self) -> None:
+        """Import the engine (and the AI libraries) in a thread. That import takes many seconds:
+        done on the event loop it freezes the whole server, and done on the first customer's request
+        it makes that customer wait. The app starts this in the background when it boots."""
+        if self._fn is None:
+            await asyncio.to_thread(self._load)
+
+    async def run_turn(self, business: Business, repo: CatalogueRepo, state: SessionState,
+                       message: str) -> TurnResult:
+        fn = self._fn if self._fn is not None else await asyncio.to_thread(self._load)
+        return await fn(business, repo, state, message)
 
 
 def get_engine(request: Request) -> Engine:
@@ -303,7 +314,7 @@ def create_app(
                         settings.daily_ai_call_cap, business_limits=_business_limits)
 
     @asynccontextmanager
-    async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+    async def lifespan(app_: FastAPI) -> AsyncIterator[None]:
         log_event(logger, "startup", version=__version__, env=settings.env,
                   has_api_key=settings.has_api_key, model=settings.model_name,
                   cors_origins=list(settings.cors_origins))
@@ -313,9 +324,23 @@ def create_app(
         if db is not None:
             await db.connect()
         log_event(logger, "store_ready", store=type(store).__name__)
+        warm_task: asyncio.Task[None] | None = None
+        lazy = app_.state.engine
+        if isinstance(lazy, _LazyEngine):
+            async def _warm() -> None:
+                try:
+                    started = time.monotonic()
+                    await lazy.warm()
+                    log_event(logger, "engine_ready", seconds=round(time.monotonic() - started, 1))
+                except Exception as exc:  # noqa: BLE001 - the first request will report it properly
+                    log_event(logger, "engine_warm_failed", logging.WARNING, kind=type(exc).__name__)
+
+            warm_task = asyncio.create_task(_warm())
         try:
             yield
         finally:
+            if warm_task is not None and not warm_task.done():
+                warm_task.cancel()
             if db is not None:
                 await db.close()
         # uvicorn stops accepting connections and drains in-flight requests before this runs.

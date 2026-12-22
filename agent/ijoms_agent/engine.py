@@ -335,7 +335,7 @@ async def run_turn(
             summary=handover_summary(pre.handover_reason, None, st, [], repo),
             contact_label=business.handover_contact_label,
         )
-        st.add_turn("user", pre.redacted)
+        st.add_turn("user", safety.mask_phones(pre.redacted))
         st.add_turn("assistant", pre.reply)
         result = TurnResult(
             reply=pre.reply, stage=stage_for(st.order), cards=[], quick_replies=[],
@@ -478,7 +478,7 @@ async def run_turn(
             quick = (quick[:3] + ["Talk to a person"])
     else:
         quick = _quick_replies(out.quick_replies, [] if st.turn_count > 1 else business.quick_replies)
-    st.add_turn("user", pre.redacted)
+    st.add_turn("user", safety.mask_phones(pre.redacted))
     st.add_turn("assistant", reply)
     result = TurnResult(
         reply=reply, stage=stage_for(st.order), cards=cards, quick_replies=quick[:4],

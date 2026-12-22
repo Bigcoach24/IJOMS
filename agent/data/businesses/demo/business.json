@@ -9,7 +9,7 @@
   ],
   "description": "GlowLab Skincare is a FICTIONAL demonstration brand focused on simple, comfortable everyday skincare routines. Tagline: Healthy Skin. Confident You. Nothing here is real.",
   "greeting": "Hello, I'm Ada from GlowLab. Tell me about your skin and what you'd like your routine to feel like, and I'll help you choose from our range. This is a demo, so no real orders are taken.",
-  "disclaimer": "Demo only: GlowLab Skincare is a fictional brand. No order is placed and no payment is taken. I cannot give medical advice.",
+  "disclaimer": "Demo only: GlowLab Skincare is a fictional brand. No order is placed and no payment is taken. Please use sample details, not your real name, phone number or address. I cannot give medical advice.",
   "handover_contact_label": "Grace, Demo Customer Care (sample)",
   "currency": "NGN",
   "quick_replies": [

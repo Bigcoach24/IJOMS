@@ -386,13 +386,15 @@ async def test_429_is_retried_then_succeeds(repo: JsonCatalogueRepo) -> None:
 async def test_slow_first_attempt_is_retried_and_succeeds_inside_the_request_budget(
     repo: JsonCatalogueRepo, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    # Scaled-down copy of production: attempt timeout 0.3 s (30 s), real backoff shape 0.1 s x
-    # attempt (2 s x attempt), request budget 3 x 0.3 + 0.1 + 0.2 = 1.2 s < 1.5 s (65 s).
+    # Scaled-down copy of production: attempt timeout 1.0 s (30 s), real backoff shape 0.1 s x
+    # attempt (2 s x attempt), request budget 3 x 1.0 + 0.1 + 0.2 = 3.3 s < 4.0 s (65 s). The attempt
+    # timeout is generous on purpose: building the agent for the retry can take a few hundred ms on
+    # a slow or busy machine, and the test is about the retry, not about speed.
     monkeypatch.setattr(engine, "RETRY_BACKOFF_S", 0.1)
-    settings = dataclasses.replace(SETTINGS, model_attempt_timeout_s=0.3, request_timeout_s=1.5)
+    settings = dataclasses.replace(SETTINGS, model_attempt_timeout_s=1.0, request_timeout_s=4.0)
     b = repo.get_business("demo")
     assert b is not None
-    fake = FakeLlm([Hang(5), final("Hello again!")])
+    fake = FakeLlm([Hang(30), final("Hello again!")])
     started = time.monotonic()
     async with asyncio.timeout(settings.request_timeout_s):      # what the service wraps it in
         res = await engine.run_turn(b, repo, new_state(), "hi", llm=fake, settings=settings)
@@ -400,7 +402,7 @@ async def test_slow_first_attempt_is_retried_and_succeeds_inside_the_request_bud
     assert res.reply == "Hello again!" and fake.remaining == 0
     assert len(fake.requests) == 2                               # the hung attempt, then the retry
     assert res.meter.llm_calls == 1                              # the hung call never answered
-    assert 0.3 <= elapsed < settings.request_timeout_s
+    assert settings.model_attempt_timeout_s <= elapsed < settings.request_timeout_s
 
 
 def test_output_tokens_include_thinking() -> None:

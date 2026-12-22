@@ -43,7 +43,7 @@ from pathlib import Path
 from typing import Any, Protocol, Sequence, TextIO
 
 from . import channels_config as cc
-from . import importer
+from . import demo_readiness, importer
 from .config import Settings, load_settings
 from .logging_setup import LOGGER_NAME, get_logger, log_event
 from .models import BUSINESS_ID_RE, normalise_ng_phone
@@ -263,7 +263,12 @@ def cmd_add_business(a: argparse.Namespace, out: TextIO, **_: Any) -> int:
 def cmd_validate(a: argparse.Namespace, out: TextIO, environ: Mapping[str, str] | None = None,
                  **_: Any) -> int:
     _require_business(a.data_dir, a.business_id)
-    report = cc.validate_business(a.business_id, target=a.target, data_dir=a.data_dir, environ=environ)
+    if a.target == "demo" or (a.target is None and cc.load_channels(a.business_id, a.data_dir).mode == "demo"):
+        # A business still in demo mode is checked as the website demo; use --for live to see what a
+        # real launch would still need.
+        report = demo_readiness.validate_demo(a.business_id, data_dir=a.data_dir, environ=environ)
+    else:
+        report = cc.validate_business(a.business_id, target=a.target, data_dir=a.data_dir, environ=environ)
     print(report.render(), file=out)
     return 0 if report.ok else 1
 
@@ -346,7 +351,8 @@ def cmd_list(a: argparse.Namespace, out: TextIO, environ: Mapping[str, str] | No
         except cc.ChannelsConfigError:
             rows.append((bid, _brand(a.data_dir, bid), "?", "channels.json invalid"))
             continue
-        r = cc.validate_business(bid, data_dir=a.data_dir, environ=environ)
+        r = (demo_readiness.validate_demo(bid, data_dir=a.data_dir, environ=environ) if mode == "demo"
+             else cc.validate_business(bid, data_dir=a.data_dir, environ=environ))
         status = f"ready for {r.target}" if r.ok else f"{len(r.failed)} to fix for {r.target}"
         rows.append((bid, _brand(a.data_dir, bid), mode, status))
     widths = [max(len(r[i]) for r in rows) for i in range(4)]
@@ -467,7 +473,9 @@ def build_parser() -> argparse.ArgumentParser:
                     "--for live\". On your machine the secret checks fail unless the secrets are set "
                     "locally.")
     p.add_argument("business_id", type=_bid)
-    p.add_argument("--for", dest="target", choices=["test", "live"], default=None)
+    p.add_argument("--for", dest="target", choices=["demo", "test", "live"], default=None,
+                   help="demo = the website demo (no Meta, WhatsApp or Paystack needed); test and live = "
+                        "a real business. Default: demo for a business in demo mode, else its own mode.")
     p.set_defaults(func=cmd_validate)
 
     p = sub.add_parser(

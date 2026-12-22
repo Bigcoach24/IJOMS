@@ -1,5 +1,9 @@
 # Go-live checklist: from accounts to the first real customer
 
+> Two launch categories exist: the website demo (no Meta/WhatsApp needed) and a real business with live
+> customers. This checklist is the **real-business** one. See `LAUNCH_REQUIREMENTS.md`, and
+> `PRIVACY_AND_CONSENT.md` for the consent and privacy wording.
+
 One ordered list. Do the steps in order and tick each one only when "you should see" is true. Each step
 links to the guide with the details:
 

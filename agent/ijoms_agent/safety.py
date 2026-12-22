@@ -25,7 +25,7 @@ import re
 from dataclasses import dataclass, field
 from typing import Iterable
 
-from .models import HandoverReason, Policies, Product
+from .models import HandoverReason, Policies, Product, normalise_ng_phone
 
 # --------------------------------------------------------------------------- fixed texts
 
@@ -557,6 +557,26 @@ class Precheck:
     @property
     def short_circuit(self) -> bool:
         return self.reply is not None
+
+
+_PHONE_RUN = re.compile(r"(?<![\w+])\+?\d[\d\s\-().]{7,18}\d(?!\w)")
+
+
+def mask_phones(text: str) -> str:
+    """Replace Nigerian mobile numbers with "[phone number]".
+
+    Used for what is KEPT of a customer message (the chat history that is stored and re-sent to the
+    model on later turns). The turn in which the number is typed still shows it to the model, which
+    needs it to record the order; after that the order holds it and the history does not."""
+
+    def repl(m: re.Match[str]) -> str:
+        try:
+            normalise_ng_phone(m.group(0))
+        except ValueError:
+            return m.group(0)
+        return "[phone number]"
+
+    return _PHONE_RUN.sub(repl, text)
 
 
 def redact_secrets(text: str) -> tuple[str, bool]:

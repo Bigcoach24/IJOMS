@@ -180,7 +180,7 @@ def test_list(data_dir: Path) -> None:
     assert rc == 0 and lines[0].split() == ["ID", "BRAND", "MODE", "READINESS"]
     demo = next(l for l in lines if l.startswith("demo "))
     demo2 = next(l for l in lines if l.startswith("demo2"))
-    assert " demo " in demo and "to fix for live" in demo
+    assert " demo " in demo and "for demo" in demo      # a demo-mode business is judged as a demo
     assert " test " in demo2 and "ready for test" in demo2
     (data_dir / "demo" / "channels.json").write_text("{bad", encoding="utf-8")
     rc, out = cli(data_dir, "list")
