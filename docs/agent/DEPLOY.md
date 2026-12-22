@@ -127,13 +127,20 @@ Check it:
 
 ```powershell
 fly status -a ijoms-agent                  # machines "started", web checks passing
-fly machines list -a ijoms-agent           # exactly ONE web and ONE worker machine
+fly machines list -a ijoms-agent           # website demo: exactly ONE web machine (worker=0)
 curl.exe https://ijoms-agent.fly.dev/health
 curl.exe https://ijoms-agent.fly.dev/v1/businesses/demo/public
 ```
 
-If `fly machines list` shows more: `fly scale count web=1 worker=1 -a ijoms-agent`. Never run more
-than one web machine while `STORE=memory`.
+For the website demo run `fly scale count web=1 worker=0 -a ijoms-agent`: the worker only idles on
+`STORE=memory`, and a machine you do not need still costs money. Use `worker=1` only for a real business
+(`STORE=postgres`). Never run more than one web machine while `STORE=memory`.
+
+**Reusing an existing Fly.io account (for example the DataKeep one):** fine, but always create a NEW app
+for IJOMS (`fly apps create <name>`, then put that name in `fly.toml`). Never deploy into the DataKeep app:
+keeping them apart means separate secrets, logs, rollbacks and machine sizes, and the AI libraries cannot
+take memory from DataKeep's payment API. App names are global on Fly, so pick a distinctive one. The
+same goes for Cloudflare Pages: same account, new Pages project for the IJOMS repo.
 
 Later deploys are just `fly deploy` (Fly keeps the machine count).
 
